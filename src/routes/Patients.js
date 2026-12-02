@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 import { FaChevronDown, FaChevronRight, FaSyncAlt, FaTrash } from "react-icons/fa";
-import { Eye, List, Mail, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { List, Mail, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import CognitrackXInvoice from "./CognitrackXInvoice";
@@ -177,7 +177,7 @@ const getPersonTypeDescription = (person) => (
   person?.person_type?.description ??
   person?.person_type_description ??
   person?.person_type_name ??
-  "—"
+  ""
 );
 
 const getPersonDisplayName = (person) => {
@@ -1209,6 +1209,7 @@ const Patients = () => {
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
+  const [showRemovedPatients, setShowRemovedPatients] = useState(false);
   const [companyFilterOptions, setCompanyFilterOptions] = useState([]);
   const [companyFilterId, setCompanyFilterId] = useState("");
   const [sortField, setSortField] = useState("patient_id");
@@ -1216,6 +1217,9 @@ const Patients = () => {
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [modalMode, setModalMode] = useState(null); // "view" | "edit"
   const [assessmentPatient, setAssessmentPatient] = useState(null);
+  const [patientToDeactivate, setPatientToDeactivate] = useState(null);
+  const [isDeactivatingPatient, setIsDeactivatingPatient] = useState(false);
+  const [deactivationError, setDeactivationError] = useState("");
   const [patientTableScrollWidth, setPatientTableScrollWidth] = useState(0);
   const patientTableTopScrollRef = useRef(null);
   const patientTableShellRef = useRef(null);
@@ -1229,6 +1233,48 @@ const Patients = () => {
   );
   const isCorporateAdmin = userTypeId === 3;
   const isCompanyRestrictedUser = userTypeId === 1 || userTypeId === 2;
+
+  const handleDeactivatePatient = async () => {
+    if (!patientToDeactivate || isDeactivatingPatient) return;
+
+    const patientId = Number(patientToDeactivate.patient_id);
+    if (!Number.isFinite(patientId) || patientId <= 0) {
+      setDeactivationError("Unable to remove this patient because the patient ID is invalid.");
+      return;
+    }
+
+    setIsDeactivatingPatient(true);
+    setDeactivationError("");
+
+    try {
+      const response = await apiRequest(`${PATIENTS_API_URL}${patientId}/`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_active: false }),
+      });
+
+      if (!response.ok) {
+        const errorMessage = await getResponseErrorMessage(response);
+        throw new Error(`Patient removal failed: ${errorMessage}`);
+      }
+
+      setPatients((previousPatients) =>
+        previousPatients.map((patient) =>
+          Number(patient.patient_id) === patientId
+            ? { ...patient, is_active: false }
+            : patient
+        )
+      );
+      setPatientToDeactivate(null);
+    } catch (error) {
+      console.error("Remove patient failed", error);
+      setDeactivationError(
+        error instanceof Error ? error.message : "Unable to remove the patient."
+      );
+    } finally {
+      setIsDeactivatingPatient(false);
+    }
+  };
 
   const loadPatients = useCallback(async () => {
     setLoading(true);
@@ -1356,6 +1402,11 @@ const Patients = () => {
 
   const sortedPatients = useMemo(() => {
     return [...patients]
+      .filter((patient) => (
+        showRemovedPatients
+          ? patient?.is_active === false
+          : patient?.is_active === true
+      ))
       .filter((patient) => {
         const patientCompanyIds = getPatientCompanyIds(patient);
 
@@ -1448,6 +1499,7 @@ const Patients = () => {
     sortField,
     sortDirection,
     matchesSearch,
+    showRemovedPatients,
     getCompanyNames,
     companyFilterId,
     isCorporateAdmin,
@@ -1546,6 +1598,16 @@ const Patients = () => {
                 </button>
               </div>
             )}
+            <div className="patients-show-removed-control">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={showRemovedPatients}
+                  onChange={(event) => setShowRemovedPatients(event.target.checked)}
+                />
+                <span>Show Removed</span>
+              </label>
+            </div>
         </div>
 
       <div
@@ -1709,19 +1771,6 @@ const Patients = () => {
                   <td className="actions">
                     <button
                       type="button"
-                      className="patient-row-icon-btn patient-row-view-icon-btn"
-                      title="View Details"
-                      aria-label="View details"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedPatient(p);
-                        setModalMode("view");
-                      }}
-                    >
-                      <Eye strokeWidth={1.75} />
-                    </button>
-                    <button
-                      type="button"
                       className="patient-row-icon-btn patient-row-edit-icon-btn"
                       title={`Edit ${patientLabels.singular}`}
                       aria-label={`Edit ${patientLabels.singularLower}`}
@@ -1733,6 +1782,21 @@ const Patients = () => {
                     >
                       <Pencil strokeWidth={1.75} />
                     </button>
+                    {!showRemovedPatients && (
+                      <button
+                        type="button"
+                        className="patient-row-icon-btn patient-row-remove-icon-btn"
+                        title={`Remove ${patientLabels.singularLower}`}
+                        aria-label={`Remove ${p.first_name} ${p.last_name}`.trim()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setDeactivationError("");
+                          setPatientToDeactivate(p);
+                        }}
+                      >
+                        <X strokeWidth={2} aria-hidden="true" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               );
@@ -1747,6 +1811,10 @@ const Patients = () => {
             <AddPatientModal
             restrictedCompanyId={isCompanyRestrictedUser ? selectedCompanyId : null}
             onClose={() => setModalMode(null)}
+            onExistingPatient={(existingPatient) => {
+              setSelectedPatient(existingPatient);
+              setModalMode("view");
+            }}
             onCreated={(newPatient, { openAssessments = false } = {}) => {
                 setPatients((prev) => [...prev, newPatient]);
                 setModalMode(null);
@@ -1760,6 +1828,11 @@ const Patients = () => {
             patient={selectedPatient}
             mode={modalMode}
             onClose={() => setModalMode(null)}
+            onManageAssessments={() => {
+              setAssessmentPatient(selectedPatient);
+              setSelectedPatient(null);
+              setModalMode(null);
+            }}
             onUpdated={(updatedPatient) => {
               setPatients((prev) =>
                 prev.map((p) =>
@@ -1772,6 +1845,22 @@ const Patients = () => {
             />
         )
         )}
+
+      {patientToDeactivate && (
+        <ConfirmActionModal
+          title={`Remove ${patientLabels.singular}`}
+          message="Are you sure you want to remove this patient? This will remove them from the patients list."
+          confirmLabel={isDeactivatingPatient ? "Removing..." : "Yes, Remove"}
+          onCancel={() => {
+            setPatientToDeactivate(null);
+            setDeactivationError("");
+          }}
+          onConfirm={handleDeactivatePatient}
+          disabled={isDeactivatingPatient}
+          error={deactivationError}
+          darkTheme
+        />
+      )}
 
       {assessmentPatient && (
         <PatientAssessmentsModal
@@ -1791,7 +1880,7 @@ export default Patients;
    Modal Component
 ---------------------------------- */
 
-const PatientModal = ({ patient, mode, onClose, onUpdated }) => {
+const PatientModal = ({ patient, mode, onClose, onUpdated, onManageAssessments }) => {
   const isEdit = mode === "edit";
 
   const [firstName, setFirstName] = useState(patient?.first_name || "");
@@ -2049,27 +2138,63 @@ const PatientModal = ({ patient, mode, onClose, onUpdated }) => {
 
     setPeopleLoading(true);
     try {
-      const res = await apiRequest(
-        `${PATIENT_PEOPLE_API}?patient=${encodeURIComponent(patient.patient_id)}`
+      const [peopleResponse, personTypesResponse] = await Promise.all([
+        apiRequest(`${PATIENT_PEOPLE_API}?patient=${encodeURIComponent(patient.patient_id)}`),
+        apiRequest(PERSON_TYPES_API),
+      ]);
+      if (!peopleResponse.ok || !personTypesResponse.ok) {
+        throw new Error(
+          `Failed to load patient partners (partners: ${peopleResponse.status}, types: ${personTypesResponse.status}).`
+        );
+      }
+
+      const [peoplePayload, personTypesPayload] = await Promise.all([
+        peopleResponse.json(),
+        personTypesResponse.json(),
+      ]);
+      const personTypeDescriptions = new Map(
+        normalizeApiRows(personTypesPayload)
+          .map((personType) => [
+            Number(personType?.person_type_id ?? personType?.id),
+            String(personType?.description ?? ""),
+          ])
+          .filter(([personTypeId, description]) => (
+            Number.isFinite(personTypeId) && personTypeId > 0 && description
+          ))
       );
-      const payload = await res.json();
-      const linksForPatient = (Array.isArray(payload)
-        ? payload
-        : Array.isArray(payload?.results)
-          ? payload.results
-          : [])
-        .map((pp) => {
-          const person = getPersonFromRelation(pp);
-          return {
-            patient_person_id: getPatientPersonId(pp),
-            person_id: getPersonIdFromPatientPerson(pp),
-            first_name: person?.first_name || "",
-            last_name: person?.last_name || "",
-            email: person?.email || "",
-            phone: person?.phone || "",
-            person_type_description: getPersonTypeDescription(person),
-          };
-        });
+      const linksForPatient = normalizeApiRows(peoplePayload).map((pp) => {
+        const person = getPersonFromRelation(pp);
+        const relationPersonType = pp?.person_type ?? pp?.patient_person?.person_type;
+        const personTypeId = Number(
+          pp?.person_type_id ??
+          pp?.patient_person?.person_type_id ??
+          (typeof relationPersonType === "object"
+            ? relationPersonType?.person_type_id ?? relationPersonType?.id
+            : relationPersonType) ??
+          person?.person_type_id ??
+          person?.person_type?.person_type_id ??
+          person?.person_type?.id ??
+          (typeof person?.person_type === "number" ? person.person_type : 0)
+        );
+        const personTypeDescription = (
+          (typeof relationPersonType === "object"
+            ? relationPersonType?.description
+            : null) ||
+          getPersonTypeDescription(person) ||
+          personTypeDescriptions.get(personTypeId) ||
+          (personTypeId > 0 ? `Type ${personTypeId}` : "—")
+        );
+
+        return {
+          patient_person_id: getPatientPersonId(pp),
+          person_id: getPersonIdFromPatientPerson(pp),
+          first_name: person?.first_name || "",
+          last_name: person?.last_name || "",
+          email: person?.email || "",
+          phone: person?.phone || "",
+          person_type_description: personTypeDescription,
+        };
+      });
 
       setPatientPeople(linksForPatient);
     } catch (err) {
@@ -2500,7 +2625,7 @@ const PatientModal = ({ patient, mode, onClose, onUpdated }) => {
     patient?.patient_type?.description ||
     "—";
 
-  const dateOfBirthDisplay = patient?.dob ? new Date(patient.dob).toLocaleDateString() : "—";
+  const dateOfBirthDisplay = formatDateOnly(patient?.dob, "—");
 
   const linkedPersonIds = patientPeople.map((pp) => pp.person_id);
 
@@ -3163,13 +3288,22 @@ const PatientModal = ({ patient, mode, onClose, onUpdated }) => {
               </div>
 
               <div className="patient-profile-order-row">
-                <button
-                  type="button"
-                  className="user-address-add-btn"
-                  onClick={() => setShowSupplementOrderModal(true)}
-                >
-                  Order Valhalla Supplements
-                </button>
+                <div className="patient-profile-order-actions">
+                  <button
+                    type="button"
+                    className="user-address-add-btn"
+                    onClick={onManageAssessments}
+                  >
+                    Manage Assessments
+                  </button>
+                  <button
+                    type="button"
+                    className="user-address-add-btn"
+                    onClick={() => setShowSupplementOrderModal(true)}
+                  >
+                    Order Valhalla Supplements
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -3992,6 +4126,7 @@ const PatientModal = ({ patient, mode, onClose, onUpdated }) => {
 
 const AddPatientModal = ({
   onClose,
+  onExistingPatient,
   onCreated,
   restrictedCompanyId = null,
 }) => {
@@ -4003,6 +4138,8 @@ const AddPatientModal = ({
   const [patientTypeId, setPatientTypeId] = useState("");
   const [companyId, setCompanyId] = useState("");
   const [companyPatientId, setCompanyPatientId] = useState("");
+  const [existingPatientMatch, setExistingPatientMatch] = useState(null);
+  const [existingPatientCheckError, setExistingPatientCheckError] = useState("");
   const [languages, setLanguages] = useState([]);
   const [preferredLanguageCode, setPreferredLanguageCode] = useState("");
   const [isActive, setIsActive] = useState(true);
@@ -4111,6 +4248,52 @@ const AddPatientModal = ({
   useEffect(() => {
     setStagedPeople([]);
   }, [companyId]);
+
+  useEffect(() => {
+    const normalizedEmail = email.trim();
+    const normalizedLastName = lastName.trim();
+    const normalizedDob = dob.trim();
+
+    setExistingPatientMatch(null);
+    setExistingPatientCheckError("");
+
+    if (!normalizedEmail || !normalizedLastName || !normalizedDob) {
+      return undefined;
+    }
+
+    let isCurrentRequest = true;
+    const timeoutId = setTimeout(async () => {
+      try {
+        const query = new URLSearchParams({
+          email: normalizedEmail,
+          dob: normalizedDob,
+          last_name: normalizedLastName,
+        });
+        const response = await apiRequest(`${PATIENTS_VIEW_API_URL}?${query.toString()}`);
+
+        if (!response.ok) {
+          const errorMessage = await getResponseErrorMessage(response);
+          throw new Error(`Patient duplicate check failed: ${errorMessage}`);
+        }
+
+        const matches = normalizeApiRows(await response.json());
+        if (isCurrentRequest) {
+          setExistingPatientMatch(matches[0] ?? null);
+        }
+      } catch (error) {
+        if (!isCurrentRequest) return;
+        console.error("Check for existing patient failed", error);
+        setExistingPatientCheckError(
+          error instanceof Error ? error.message : "Unable to check for an existing patient."
+        );
+      }
+    }, 400);
+
+    return () => {
+      isCurrentRequest = false;
+      clearTimeout(timeoutId);
+    };
+  }, [dob, email, lastName]);
 
   const formatEventDate = (value) => {
     return formatDateOnly(value, "—");
@@ -4418,6 +4601,7 @@ const AddPatientModal = ({
             body: JSON.stringify({
               patient_id: patient.patient_id,
               person_id: person.person_id,
+              person_type_id: person.patient_person_type_id ?? null,
             }),
           });
         } catch (linkErr) {
@@ -4639,6 +4823,11 @@ const AddPatientModal = ({
                   </select>
                 </div>
               </div>
+              {existingPatientCheckError && (
+                <p role="alert" style={{ color: "#b91c1c", margin: "12px 0 0" }}>
+                  {existingPatientCheckError}
+                </p>
+              )}
             </div>
           </div>
 
@@ -5165,6 +5354,78 @@ const AddPatientModal = ({
             </div>
           </div>
         )}
+
+        {existingPatientMatch && (
+          <div
+            className="modal-overlay existing-patient-duplicate-overlay"
+            style={{
+              zIndex: 1400,
+              backgroundColor: "rgba(3, 7, 18, 0.78)",
+              backdropFilter: "blur(3px)",
+            }}
+          >
+            <div
+              className="modal modern existing-patient-duplicate-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="existing-patient-title"
+              style={{
+                width: "min(460px, calc(100vw - 32px))",
+                backgroundColor: "#17233a",
+                border: "1px solid #334766",
+                borderRadius: "12px",
+                color: "#f8fbff",
+                boxShadow: "0 24px 60px rgba(0, 0, 0, 0.5)",
+              }}
+            >
+              <div className="modal-header">
+                <h3 id="existing-patient-title" style={{ color: "#f8fbff" }}>
+                  Patient Already Exists
+                </h3>
+              </div>
+              <p className="existing-patient-duplicate-message">
+                A patient with this last name, email, and date of birth already exists.
+              </p>
+              <p className="existing-patient-duplicate-details">
+                {[
+                  existingPatientMatch.first_name,
+                  existingPatientMatch.middle_name,
+                  existingPatientMatch.last_name,
+                ].filter(Boolean).join(" ")}
+                {existingPatientMatch.email ? ` · ${existingPatientMatch.email}` : ""}
+                <br />
+                Date of birth: {formatDateOnly(existingPatientMatch.dob, "—")}
+              </p>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  onClick={() => setExistingPatientMatch(null)}
+                  style={{
+                    background: "#0f1a2d",
+                    border: "1px solid #475569",
+                    borderRadius: "8px",
+                    color: "#e2e8f0",
+                  }}
+                >
+                  Continue Creating New Patient
+                </button>
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={() => onExistingPatient(existingPatientMatch)}
+                  style={{
+                    background: "#2563eb",
+                    border: "1px solid #3b82f6",
+                    borderRadius: "8px",
+                    color: "#ffffff",
+                  }}
+                >
+                  Open Existing Patient
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -5261,6 +5522,8 @@ const ConfirmActionModal = ({
   onCancel,
   onConfirm,
   disabled = false,
+  error = "",
+  darkTheme = false,
 }) => (
   <div
     style={{
@@ -5275,19 +5538,46 @@ const ConfirmActionModal = ({
   >
     <div
       style={{
-        background: "#fff",
+        background: darkTheme ? "#17233a" : "#fff",
+        border: darkTheme ? "1px solid #334766" : undefined,
+        color: darkTheme ? "#f8fbff" : undefined,
         padding: "24px",
         width: "440px",
         borderRadius: "8px",
-        boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
+        boxShadow: darkTheme
+          ? "0 24px 60px rgba(0,0,0,0.5)"
+          : "0 4px 12px rgba(0,0,0,0.15)",
       }}
     >
-      <h3 style={{ marginBottom: "12px", color: "#dc3545" }}>{title}</h3>
+      <h3 style={{ marginBottom: "12px", color: darkTheme ? "#f87171" : "#dc3545" }}>
+        {title}
+      </h3>
 
-      <p style={{ marginBottom: "20px", color: "#444" }}>{message}</p>
+      <p style={{ marginBottom: "20px", color: darkTheme ? "#e2e8f0" : "#444" }}>
+        {message}
+      </p>
+      {error && (
+        <p role="alert" style={{ margin: "-8px 0 16px", color: "#b91c1c" }}>
+          {error}
+        </p>
+      )}
 
       <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
-        <button onClick={onCancel} disabled={disabled}>Cancel</button>
+        <button
+          onClick={onCancel}
+          disabled={disabled}
+          style={darkTheme
+            ? {
+                background: "#0f1a2d",
+                border: "1px solid #475569",
+                borderRadius: "6px",
+                color: "#e2e8f0",
+                padding: "6px 12px",
+              }
+            : undefined}
+        >
+          Cancel
+        </button>
 
         <button
           style={{
@@ -5309,7 +5599,14 @@ const ConfirmActionModal = ({
   </div>
 );
 
-const PatientPersonModal = ({ companyId, patientId, linkedPersonIds, onClose, onPersonAdded }) => {
+const PatientPersonModal = ({
+  companyId,
+  patientId,
+  linkedPersonIds,
+  onClose,
+  onPersonAdded,
+  overlayZIndex = 1300,
+}) => {
   const [people, setPeople] = useState([]);
   const [personTypes, setPersonTypes] = useState([]);
   const [companyPeopleLinks, setCompanyPeopleLinks] = useState([]);
@@ -5375,7 +5672,6 @@ const PatientPersonModal = ({ companyId, patientId, linkedPersonIds, onClose, on
             last_name: lastName,
             email,
             phone,
-            person_type_id: personTypeId ? Number(personTypeId) : null,
           }),
         });
 
@@ -5384,6 +5680,15 @@ const PatientPersonModal = ({ companyId, patientId, linkedPersonIds, onClose, on
       } else {
         personToAdd = people.find((p) => Number(p.person_id) === personIdToUse) || null;
       }
+
+      const selectedPersonType = personToAdd?.person_type;
+      const personTypeIdForPatientLink = Number(
+        personTypeId ||
+        personToAdd?.person_type_id ||
+        (typeof selectedPersonType === "object"
+          ? selectedPersonType?.person_type_id ?? selectedPersonType?.id
+          : selectedPersonType)
+      ) || null;
 
       await ensureCompanyPersonLink(personIdToUse);
 
@@ -5394,6 +5699,7 @@ const PatientPersonModal = ({ companyId, patientId, linkedPersonIds, onClose, on
           body: JSON.stringify({
             patient_id: patientId,
             person_id: personIdToUse,
+            person_type_id: personTypeIdForPatientLink,
           }),
         });
       }
@@ -5410,6 +5716,17 @@ const PatientPersonModal = ({ companyId, patientId, linkedPersonIds, onClose, on
         }
       }
 
+      const selectedPersonTypeRecord = personTypes.find(
+        (type) => Number(type.person_type_id) === personTypeIdForPatientLink
+      );
+      if (personToAdd) {
+        personToAdd = {
+          ...personToAdd,
+          patient_person_type_id: personTypeIdForPatientLink,
+          ...(selectedPersonTypeRecord ? { person_type: selectedPersonTypeRecord } : {}),
+        };
+      }
+
       onPersonAdded({ person: personToAdd, personId: personIdToUse });
     } catch (err) {
       console.error("Add person failed", err);
@@ -5419,7 +5736,7 @@ const PatientPersonModal = ({ companyId, patientId, linkedPersonIds, onClose, on
   };
 
   return (
-    <div className="modal-overlay">
+    <div className="modal-overlay" style={{ zIndex: overlayZIndex }}>
       <div className="modal modern person-modal">
         <div className="modal-header">
           <h3>Partner</h3>
@@ -5428,7 +5745,22 @@ const PatientPersonModal = ({ companyId, patientId, linkedPersonIds, onClose, on
 
         <div className="details-grid">
           <Detail label="Existing Partner">
-            <select value={selectedPersonId} onChange={(e) => setSelectedPersonId(e.target.value)}>
+            <select
+              value={selectedPersonId}
+              onChange={(e) => {
+                const nextPersonId = e.target.value;
+                const selectedPerson = people.find(
+                  (person) => Number(person.person_id) === Number(nextPersonId)
+                );
+
+                setSelectedPersonId(nextPersonId);
+                setFirstName(selectedPerson?.first_name || "");
+                setLastName(selectedPerson?.last_name || "");
+                setEmail(selectedPerson?.email || "");
+                setPhone(selectedPerson?.phone || "");
+                setPersonTypeId("");
+              }}
+            >
               <option value="">Select partner</option>
               {availablePeople.map((person) => (
                 <option key={person.person_id} value={person.person_id}>
@@ -5474,7 +5806,6 @@ const PatientPersonModal = ({ companyId, patientId, linkedPersonIds, onClose, on
             <select
               value={personTypeId}
               onChange={(e) => setPersonTypeId(e.target.value)}
-              disabled={!!selectedPersonId}
             >
               <option value="">Select type</option>
               {personTypes.map((pt) => (
@@ -5546,11 +5877,21 @@ const PatientAssessmentsModal = ({
   const [currentQuestionError, setCurrentQuestionError] = useState("");
   const [rotatingTokenAttemptId, setRotatingTokenAttemptId] = useState(null);
   const [showGeneratedReportModal, setShowGeneratedReportModal] = useState(false);
+  const [showReportPartnerModal, setShowReportPartnerModal] = useState(false);
+  const [showReportAddPartnerModal, setShowReportAddPartnerModal] = useState(false);
+  const [reportPartnerRows, setReportPartnerRows] = useState([]);
+  const [reportPartnersLoading, setReportPartnersLoading] = useState(false);
+  const [reportPartnersError, setReportPartnersError] = useState("");
+  const [selectedReportPartnerIds, setSelectedReportPartnerIds] = useState(() => new Set());
   const [selectedReportAttempt, setSelectedReportAttempt] = useState(null);
+  const [selectedReportEvent, setSelectedReportEvent] = useState(null);
   const [selectedReportFields, setSelectedReportFields] = useState(null);
   const [selectedReportHtml, setSelectedReportHtml] = useState("");
   const [selectedReportDocumentUrl, setSelectedReportDocumentUrl] = useState("");
   const [selectedReportDocumentName, setSelectedReportDocumentName] = useState("");
+  const [selectedReportDocumentId, setSelectedReportDocumentId] = useState(null);
+  const [generatedReportError, setGeneratedReportError] = useState("");
+  const [isRegeneratingGeneratedReport, setIsRegeneratingGeneratedReport] = useState(false);
   const [loadingGeneratedPreview, setLoadingGeneratedPreview] = useState(null);
   const [selectedGeneratedPreviewType, setSelectedGeneratedPreviewType] = useState("report");
   const [isDownloadingGeneratedReport, setIsDownloadingGeneratedReport] = useState(false);
@@ -7298,17 +7639,18 @@ const PatientAssessmentsModal = ({
 
   const patientName = `${patient?.first_name ?? ""} ${patient?.last_name ?? ""}`.trim();
 
-  const handleOpenGeneratedReport = async (attempt, matchedEvent) => {
+  const handleOpenGeneratedReport = async (attempt, matchedEvent, forceRegenerate = false) => {
     const attemptId = Number(getAttemptId(attempt));
     if (!Number.isFinite(attemptId) || attemptId <= 0) {
       return;
     }
 
     setLoadingGeneratedPreview({ attemptId, type: "report" });
+    setGeneratedReportError("");
 
     const reportFields = {
       fullName: patientName || patient?.email || "",
-      dateOfBirth: formatReportDate(patient?.dob),
+      dateOfBirth: formatDateOnly(patient?.dob),
       dateOfInjury: formatReportDate(matchedEvent?.event_date ?? attempt?.patient_event?.event_date),
       dateOfAssessment: formatReportDate(
         attempt?.completed_at ??
@@ -7322,63 +7664,67 @@ const PatientAssessmentsModal = ({
     try {
       const assessmentCodename = getAssessmentCodename(attempt).toLowerCase();
       const expectedDocumentType = assessmentCodename ? `${assessmentCodename}_report` : "";
-      const documentsResponse = await apiRequest(
-        `${PATIENT_DOCUMENTS_API}?assessment_attempt=${encodeURIComponent(attemptId)}`
-      );
-
-      if (!documentsResponse.ok) {
-        const errorMessage = await getResponseErrorMessage(documentsResponse);
-        throw new Error(`Patient documents request failed: ${errorMessage}`);
-      }
-
-      const matchingDocuments = normalizeApiRows(await documentsResponse.json())
-        .filter((document) => (
-          expectedDocumentType &&
-          String(document?.document_type?.description ?? "").trim().toLowerCase() === expectedDocumentType
-        ))
-        .sort((left, right) => {
-          const dateDifference =
-            (new Date(right?.created_date).getTime() || 0) -
-            (new Date(left?.created_date).getTime() || 0);
-          if (dateDifference !== 0) return dateDifference;
-          return Number(right?.patient_document_id ?? 0) - Number(left?.patient_document_id ?? 0);
-        });
-
-      const latestReportDocument = matchingDocuments[0];
-      const patientDocumentId = Number(latestReportDocument?.patient_document_id ?? 0);
-
-      if (patientDocumentId > 0) {
-        let documentLinkResponse = await apiRequest(
-          `${DOCUMENT_DOWNLOAD_GET_LINK_API}${patientDocumentId}/`
+      if (!forceRegenerate) {
+        const documentsResponse = await apiRequest(
+          `${PATIENT_DOCUMENTS_API}?assessment_attempt=${encodeURIComponent(attemptId)}`
         );
-        if (!documentLinkResponse.ok && documentLinkResponse.status === 404) {
-          documentLinkResponse = await apiRequest(
-            `${DOCUMENT_DOWNLOAD_GET_LINK_API}${patientDocumentId}`
+
+        if (!documentsResponse.ok) {
+          const errorMessage = await getResponseErrorMessage(documentsResponse);
+          throw new Error(`Patient documents request failed: ${errorMessage}`);
+        }
+
+        const matchingDocuments = normalizeApiRows(await documentsResponse.json())
+          .filter((document) => (
+            expectedDocumentType &&
+            String(document?.document_type?.description ?? "").trim().toLowerCase() === expectedDocumentType
+          ))
+          .sort((left, right) => {
+            const dateDifference =
+              (new Date(right?.created_date).getTime() || 0) -
+              (new Date(left?.created_date).getTime() || 0);
+            if (dateDifference !== 0) return dateDifference;
+            return Number(right?.patient_document_id ?? 0) - Number(left?.patient_document_id ?? 0);
+          });
+
+        const latestReportDocument = matchingDocuments[0];
+        const patientDocumentId = Number(latestReportDocument?.patient_document_id ?? 0);
+
+        if (patientDocumentId > 0) {
+          let documentLinkResponse = await apiRequest(
+            `${DOCUMENT_DOWNLOAD_GET_LINK_API}${patientDocumentId}/`
           );
+          if (!documentLinkResponse.ok && documentLinkResponse.status === 404) {
+            documentLinkResponse = await apiRequest(
+              `${DOCUMENT_DOWNLOAD_GET_LINK_API}${patientDocumentId}`
+            );
+          }
+
+          if (!documentLinkResponse.ok) {
+            const errorMessage = await getResponseErrorMessage(documentLinkResponse);
+            throw new Error(`Document download link request failed: ${errorMessage}`);
+          }
+
+          const documentLinkPayload = await documentLinkResponse.json().catch(() => null);
+          const documentUrl = String(documentLinkPayload?.document_url ?? "").trim();
+          if (!documentUrl) {
+            throw new Error("Document download response did not include document_url.");
+          }
+
+          const locationPath = String(latestReportDocument?.location ?? "").split("?")[0];
+          const documentName = decodeURIComponent(locationPath.split("/").pop() || "assessment-report.pdf");
+
+          setSelectedGeneratedPreviewType("report");
+          setSelectedReportAttempt(attempt);
+          setSelectedReportEvent(matchedEvent);
+          setSelectedReportFields(reportFields);
+          setSelectedReportHtml("");
+          setSelectedReportDocumentUrl(documentUrl);
+          setSelectedReportDocumentName(documentName);
+          setSelectedReportDocumentId(patientDocumentId);
+          setShowGeneratedReportModal(true);
+          return;
         }
-
-        if (!documentLinkResponse.ok) {
-          const errorMessage = await getResponseErrorMessage(documentLinkResponse);
-          throw new Error(`Document download link request failed: ${errorMessage}`);
-        }
-
-        const documentLinkPayload = await documentLinkResponse.json().catch(() => null);
-        const documentUrl = String(documentLinkPayload?.document_url ?? "").trim();
-        if (!documentUrl) {
-          throw new Error("Document download response did not include document_url.");
-        }
-
-        const locationPath = String(latestReportDocument?.location ?? "").split("?")[0];
-        const documentName = decodeURIComponent(locationPath.split("/").pop() || "assessment-report.pdf");
-
-        setSelectedGeneratedPreviewType("report");
-        setSelectedReportAttempt(attempt);
-        setSelectedReportFields(reportFields);
-        setSelectedReportHtml("");
-        setSelectedReportDocumentUrl(documentUrl);
-        setSelectedReportDocumentName(documentName);
-        setShowGeneratedReportModal(true);
-        return;
       }
 
       const reportResponse = await apiRequest(COGNITRACKX_REPORT_HTML_API, {
@@ -7475,6 +7821,7 @@ const PatientAssessmentsModal = ({
       if (!uploadUrl || uploadedPatientDocumentId <= 0) {
         throw new Error("Document upload response did not include upload_url or patient_document_id.");
       }
+      setSelectedReportDocumentId(uploadedPatientDocumentId);
 
       const uploadResponse = await fetch(uploadUrl, {
         method: "PUT",
@@ -7508,16 +7855,157 @@ const PatientAssessmentsModal = ({
 
       setSelectedGeneratedPreviewType("report");
       setSelectedReportAttempt(attempt);
+      setSelectedReportEvent(matchedEvent);
       setSelectedReportFields(reportFields);
       setSelectedReportHtml("");
       setSelectedReportDocumentUrl(documentUrl);
       setSelectedReportDocumentName(documentName);
+      setSelectedReportDocumentId(uploadedPatientDocumentId);
       setShowGeneratedReportModal(true);
     } catch (error) {
       console.error("Failed to load generated report HTML", error);
+      setGeneratedReportError(error instanceof Error ? error.message : "Failed to load the generated report.");
     } finally {
       setLoadingGeneratedPreview(null);
     }
+  };
+
+  const handleRegenerateGeneratedReport = async () => {
+    if (isRegeneratingGeneratedReport || !selectedReportAttempt) return;
+
+    setIsRegeneratingGeneratedReport(true);
+    if (generatedReportError) {
+      setGeneratedReportError("");
+    }
+
+    try {
+      if (selectedReportDocumentId) {
+        const deleteResponse = await apiRequest(
+          `${PATIENT_DOCUMENTS_API}${selectedReportDocumentId}/`,
+          { method: "DELETE" }
+        );
+        if (!deleteResponse.ok) {
+          const errorMessage = await getResponseErrorMessage(deleteResponse);
+          throw new Error(`Existing report deletion failed: ${errorMessage}`);
+        }
+        setSelectedReportDocumentId(null);
+      }
+
+      await handleOpenGeneratedReport(selectedReportAttempt, selectedReportEvent, true);
+    } catch (error) {
+      console.error("Failed to regenerate report", error);
+      setGeneratedReportError(error instanceof Error ? error.message : "Failed to regenerate the report.");
+    } finally {
+      setIsRegeneratingGeneratedReport(false);
+    }
+  };
+
+  const loadReportPartnerRows = async (resetSelection = false) => {
+    setReportPartnerRows([]);
+    if (resetSelection) {
+      setSelectedReportPartnerIds(new Set());
+    }
+    setReportPartnersError("");
+
+    const patientId = Number(patient?.patient_id ?? 0);
+    if (!Number.isFinite(patientId) || patientId <= 0) {
+      setReportPartnersError("Unable to load partners because the patient ID is invalid.");
+      return;
+    }
+
+    setReportPartnersLoading(true);
+    try {
+      const [partnersResponse, personTypesResponse] = await Promise.all([
+        apiRequest(`${PATIENT_PEOPLE_API}?patient=${encodeURIComponent(patientId)}`),
+        apiRequest(PERSON_TYPES_API),
+      ]);
+      if (!partnersResponse.ok) {
+        const errorMessage = await getResponseErrorMessage(partnersResponse);
+        throw new Error(`Patient partners request failed: ${errorMessage}`);
+      }
+      if (!personTypesResponse.ok) {
+        const errorMessage = await getResponseErrorMessage(personTypesResponse);
+        throw new Error(`Person types request failed: ${errorMessage}`);
+      }
+
+      const [partnersPayload, personTypesPayload] = await Promise.all([
+        partnersResponse.json(),
+        personTypesResponse.json(),
+      ]);
+      const personTypeDescriptions = new Map(
+        normalizeApiRows(personTypesPayload)
+          .map((personType) => [
+            Number(personType?.person_type_id ?? personType?.id),
+            String(personType?.description ?? ""),
+          ])
+          .filter(([personTypeId, description]) => (
+            Number.isFinite(personTypeId) && personTypeId > 0 && description
+          ))
+      );
+
+      const partners = normalizeApiRows(partnersPayload).map((relation, index) => {
+        const person = getPersonFromRelation(relation ?? {});
+        const relationPersonType = relation?.person_type;
+        const personTypeId = Number(
+          relation?.person_type_id ??
+          (typeof relationPersonType === "object"
+            ? relationPersonType?.person_type_id ?? relationPersonType?.id
+            : relationPersonType) ??
+          person?.person_type_id ??
+          person?.person_type?.person_type_id ??
+          person?.person_type?.id ??
+          (typeof person?.person_type === "number" ? person.person_type : 0)
+        );
+        const personTypeDescription = (
+          (typeof relationPersonType === "object"
+            ? relationPersonType?.description
+            : null) ||
+          person?.person_type?.description ||
+          person?.person_type_description ||
+          person?.person_type_name ||
+          personTypeDescriptions.get(personTypeId) ||
+          (personTypeId > 0 ? `Type ${personTypeId}` : "—")
+        );
+        const patientPersonId = getPatientPersonId(relation);
+        const personId = getPersonIdFromPatientPerson(relation);
+        const selectionId = patientPersonId || personId || `partner-${index}`;
+
+        return {
+          selectionId: String(selectionId),
+          personId,
+          firstName: String(person?.first_name ?? ""),
+          lastName: String(person?.last_name ?? ""),
+          personType: String(personTypeDescription),
+          email: String(person?.email ?? ""),
+        };
+      });
+
+      setReportPartnerRows(partners);
+    } catch (error) {
+      console.error("Load partners for report email failed", error);
+      setReportPartnersError(
+        error instanceof Error ? error.message : "Unable to load patient partners."
+      );
+    } finally {
+      setReportPartnersLoading(false);
+    }
+  };
+
+  const handleOpenReportPartnerModal = async () => {
+    setShowReportPartnerModal(true);
+    await loadReportPartnerRows(true);
+  };
+
+  const handleReportPartnerSelectionChange = (selectionId, isSelected) => {
+    setSelectedReportPartnerIds((previousSelection) => {
+      const nextSelection = new Set(previousSelection);
+      if (isSelected) {
+        nextSelection.add(selectionId);
+      } else {
+        nextSelection.delete(selectionId);
+      }
+      return nextSelection;
+    });
   };
 
   const handleOpenGeneratedInvoice = useCallback(async (attempt) => {
@@ -7942,7 +8430,7 @@ const PatientAssessmentsModal = ({
                                 Show Report
                               </button>
                             )}
-                            {userTypeId === 3 && isCompleted && loadingAnswersAttemptId !== attemptId && (
+                            {userTypeId === 2 && isCompleted && loadingAnswersAttemptId !== attemptId && (
                               <button
                                 type="button"
                                 className="assessments-action-btn"
@@ -8050,6 +8538,35 @@ const PatientAssessmentsModal = ({
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: "10px", alignItems: "center" }}>
+                  {userTypeId >= 3 && selectedGeneratedPreviewType === "report" && (
+                    <button
+                      type="button"
+                      className="generated-report-download-btn"
+                      onClick={() => handleRegenerateGeneratedReport()}
+                      disabled={isRegeneratingGeneratedReport || loadingGeneratedPreview?.type === "report"}
+                      title="Update this report to reflect any patient data that has changed."
+                      style={{
+                        background:
+                          isRegeneratingGeneratedReport || loadingGeneratedPreview?.type === "report"
+                            ? "#cbd5e1"
+                            : "#0f172a",
+                        color:
+                          isRegeneratingGeneratedReport || loadingGeneratedPreview?.type === "report"
+                            ? "#475569"
+                            : "#ffffff",
+                        border: "1px solid #0f172a",
+                        borderRadius: "10px",
+                        padding: "8px 12px",
+                        cursor:
+                          isRegeneratingGeneratedReport || loadingGeneratedPreview?.type === "report"
+                            ? "not-allowed"
+                            : "pointer",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {isRegeneratingGeneratedReport ? "Regenerating..." : "Regenerate Report"}
+                    </button>
+                  )}
                   <button
                     className="generated-report-download-btn"
                     onClick={handleDownloadGeneratedReportPdf}
@@ -8066,15 +8583,36 @@ const PatientAssessmentsModal = ({
                   >
                     {isDownloadingGeneratedReport ? "Generating PDF..." : "Download PDF"}
                   </button>
+                  {selectedGeneratedPreviewType === "report" && (
+                    <button
+                      type="button"
+                      className="generated-report-download-btn"
+                      onClick={handleOpenReportPartnerModal}
+                      style={{
+                        background: "#0f172a",
+                        color: "#ffffff",
+                        border: "1px solid #0f172a",
+                        borderRadius: "10px",
+                        padding: "8px 12px",
+                        cursor: "pointer",
+                        fontWeight: 700,
+                      }}
+                    >
+                      Email to Partner
+                    </button>
+                  )}
                   <button
                     className="generated-report-close-btn"
                     onClick={() => {
                       setShowGeneratedReportModal(false);
                       setSelectedReportAttempt(null);
+                      setSelectedReportEvent(null);
                       setSelectedReportFields(null);
                       setSelectedReportHtml("");
                       setSelectedReportDocumentUrl("");
                       setSelectedReportDocumentName("");
+                      setSelectedReportDocumentId(null);
+                      setGeneratedReportError("");
                       setSelectedGeneratedPreviewType("report");
                     }}
                     style={{
@@ -8091,6 +8629,20 @@ const PatientAssessmentsModal = ({
                   </button>
                 </div>
               </div>
+              {generatedReportError && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: "10px 18px",
+                    color: "#b91c1c",
+                    background: "#fef2f2",
+                    borderBottom: "1px solid #fecaca",
+                    fontSize: "0.9rem",
+                  }}
+                >
+                  {generatedReportError}
+                </div>
+              )}
               <div className="generated-report-body" style={{ flex: 1, overflow: "auto" }}>
                 <div
                   ref={generatedReportRef}
@@ -8138,6 +8690,117 @@ const PatientAssessmentsModal = ({
               </div>
             </div>
           </div>
+        )}
+
+        {showReportPartnerModal && (
+          <div className="modal-overlay report-partners-overlay">
+            <div
+              className="modal modern report-partners-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="report-partners-modal-title"
+            >
+              <div className="modal-header">
+                <h3 id="report-partners-modal-title">Email Report to Partner</h3>
+              </div>
+              {reportPartnersError && (
+                <p className="report-partners-error" role="alert">
+                  {reportPartnersError}
+                </p>
+              )}
+              <div className="report-partners-table-wrap">
+                <table className="report-partners-table">
+                  <thead>
+                    <tr>
+                      <th>Select</th>
+                      <th>Name</th>
+                      <th>Type</th>
+                      <th>Email</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reportPartnersLoading ? (
+                      <tr>
+                        <td colSpan={4}>Loading partners...</td>
+                      </tr>
+                    ) : reportPartnerRows.length === 0 ? (
+                      <tr>
+                        <td colSpan={4}>
+                          {reportPartnersError
+                            ? "Partners could not be loaded."
+                            : "No partners are associated with this patient."}
+                        </td>
+                      </tr>
+                    ) : (
+                      reportPartnerRows.map((partner) => {
+                        const partnerName = `${partner.firstName} ${partner.lastName}`.trim();
+                        return (
+                          <tr key={partner.selectionId}>
+                            <td>
+                              <input
+                                type="checkbox"
+                                checked={selectedReportPartnerIds.has(partner.selectionId)}
+                                onChange={(event) =>
+                                  handleReportPartnerSelectionChange(
+                                    partner.selectionId,
+                                    event.target.checked
+                                  )
+                                }
+                                aria-label={`Select ${partnerName || partner.email || "partner"}`}
+                              />
+                            </td>
+                            <td>{partnerName || "—"}</td>
+                            <td>{partner.personType}</td>
+                            <td>{partner.email || "—"}</td>
+                          </tr>
+                        );
+                      })
+                    )}
+                    <tr className="report-partners-add-row">
+                      <td colSpan={4}>
+                        <button
+                          type="button"
+                          className="report-partners-add-btn"
+                          onClick={() => setShowReportAddPartnerModal(true)}
+                          disabled={reportPartnersLoading}
+                        >
+                          + Add Partner to Patient
+                        </button>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div className="modal-actions">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowReportPartnerModal(false);
+                    setSelectedReportPartnerIds(new Set());
+                  }}
+                >
+                  Cancel
+                </button>
+                <button type="button" className="primary" disabled>
+                  Send Report
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showReportAddPartnerModal && (
+          <PatientPersonModal
+            companyId={primaryCompanyId}
+            patientId={patient?.patient_id}
+            linkedPersonIds={reportPartnerRows.map((partner) => partner.personId)}
+            overlayZIndex={1500}
+            onClose={() => setShowReportAddPartnerModal(false)}
+            onPersonAdded={() => {
+              setShowReportAddPartnerModal(false);
+              loadReportPartnerRows();
+            }}
+          />
         )}
 
         {showAnswersModal && (

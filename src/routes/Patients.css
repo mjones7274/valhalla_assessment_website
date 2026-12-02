@@ -256,6 +256,10 @@
   color: #fbbf24 !important;
 }
 
+#root .patients-page td.actions .patient-row-remove-icon-btn {
+  color: #f87171 !important;
+}
+
 .assessments-action-btn {
   background: #1d4ed8 !important;
   color: #ffffff !important;
@@ -819,6 +823,35 @@
   display: inline-flex;
   align-items: flex-end;
   gap: 8px;
+}
+
+#root .patients-toolbar .patients-show-removed-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0 0 10px auto;
+  color: var(--theme-text-primary);
+}
+
+#root .patients-toolbar .patients-show-removed-control label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--theme-text-primary);
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#root .patients-toolbar .patients-show-removed-control input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #38bdf8;
+  cursor: pointer;
 }
 
 .patients-refresh-btn {
@@ -1945,6 +1978,134 @@
   color: #f8fbff !important;
 }
 
+.report-partners-overlay {
+  z-index: 1400;
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.modal.modern.report-partners-modal {
+  width: min(820px, calc(100vw - 32px));
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #334766;
+  background: #17233a;
+  color: #f8fbff;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.report-partners-modal .modal-header {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #334766;
+}
+
+.report-partners-modal .modal-header h3 {
+  color: #f8fbff;
+}
+
+.report-partners-table-wrap {
+  min-height: 100px;
+  overflow: auto;
+}
+
+.report-partners-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: #e2e8f0;
+  font-size: 0.9rem;
+}
+
+.report-partners-table th,
+.report-partners-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #334766;
+  text-align: left;
+}
+
+.report-partners-table th {
+  position: sticky;
+  top: 0;
+  background: #0f1a2d;
+  color: #dbeafe;
+  font-size: 0.82rem;
+}
+
+.report-partners-table th:first-child,
+.report-partners-table td:first-child {
+  width: 72px;
+  text-align: center;
+}
+
+.report-partners-table input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #38bdf8;
+}
+
+.report-partners-table tbody tr:hover {
+  background: #1e2c46;
+}
+
+.report-partners-table .report-partners-add-row td {
+  padding: 12px;
+  border-bottom: 0;
+}
+
+.report-partners-add-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px dashed #38bdf8;
+  border-radius: 8px;
+  background: #0f1a2d;
+  color: #7dd3fc;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.report-partners-add-btn:hover:not(:disabled) {
+  background: #1e2c46;
+  color: #f8fbff;
+}
+
+.report-partners-add-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.report-partners-error {
+  margin: 0 0 10px;
+  color: #fca5a5;
+}
+
+.report-partners-modal .modal-actions {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #334766;
+}
+
+.report-partners-modal .modal-actions button:not(.primary) {
+  border: 1px solid #475569;
+  border-radius: 8px;
+  background: #0f1a2d;
+  color: #e2e8f0;
+}
+
+.report-partners-modal .modal-actions .primary {
+  border: 1px solid #334766;
+  border-radius: 8px;
+  background: #334766;
+  color: #94a3b8;
+}
+
+.report-partners-modal .modal-actions .primary:disabled {
+  cursor: not-allowed;
+  opacity: 1;
+}
+
 .modal.modern.patient-answers-modal {
   width: min(960px, calc(100vw - 40px));
   max-height: 88vh;
@@ -2646,10 +2807,14 @@
   justify-content: center;
 }
 
-.patient-profile-order-row .user-address-add-btn {
-  margin-top: 0;
-  margin-left: auto;
-  margin-right: auto;
+.patient-profile-order-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.patient-profile-order-actions .user-address-add-btn {
+  margin: 0;
 }
 
 .patient-profile-field-label {
@@ -2874,6 +3039,60 @@
 .patient-modal input::placeholder,
 .patient-modal textarea::placeholder {
   color: #7f8eaa;
+}
+
+.patient-modal .existing-patient-duplicate-overlay {
+  z-index: 1400;
+  background: rgba(3, 7, 18, 0.78);
+  backdrop-filter: blur(3px);
+}
+
+.patient-modal .existing-patient-duplicate-modal {
+  width: min(460px, calc(100vw - 32px));
+  background: #17233a;
+  border: 1px solid #334766;
+  border-radius: 12px;
+  color: #f8fbff;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.patient-modal .existing-patient-duplicate-modal .modal-header h3 {
+  color: #f8fbff;
+}
+
+.patient-modal .existing-patient-duplicate-message {
+  margin: 0 0 12px;
+  color: #e2e8f0;
+  line-height: 1.5;
+}
+
+.patient-modal .existing-patient-duplicate-details {
+  margin: 0;
+  color: #aebed4;
+  line-height: 1.6;
+}
+
+.patient-modal .existing-patient-duplicate-modal .modal-actions button:not(.primary) {
+  border: 1px solid #475569;
+  border-radius: 8px;
+  background: #0f1a2d;
+  color: #e2e8f0;
+}
+
+.patient-modal .existing-patient-duplicate-modal .modal-actions button:not(.primary):hover {
+  background: #24334d;
+}
+
+.patient-modal .existing-patient-duplicate-modal .modal-actions .primary {
+  border: 1px solid #3b82f6;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.patient-modal .existing-patient-duplicate-modal .modal-actions button:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
 }
 
 @media (max-width: 900px) {
