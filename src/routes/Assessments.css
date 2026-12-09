@@ -453,19 +453,46 @@
   backdrop-filter: blur(3px);
 }
 
-.assessments-page .assessment-create-modal {
-  background: var(--theme-page-background);
+#root .modal.modern.assessment-create-modal {
+  background: var(--theme-page-background) !important;
+  background-color: var(--theme-page-background) !important;
   border: 1px solid var(--theme-card-border);
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42);
   color: var(--theme-text-primary);
 }
 
-.assessments-page .assessment-create-modal .modal-header h3 {
+#root .assessment-create-modal .modal-header h3 {
   color: var(--theme-text-primary);
 }
 
-.assessments-page .assessment-create-modal .detail-label {
+#root .assessment-create-modal .detail-label {
   color: var(--theme-text-secondary);
+}
+
+#root .assessment-create-modal .detail-value input {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #334766;
+  border-radius: 6px;
+}
+
+#root .assessment-create-modal .icon-close {
+  color: var(--theme-text-secondary) !important;
+}
+
+#root .assessment-create-modal .modal-actions {
+  padding-top: 16px;
+  border-top: 1px solid var(--theme-card-border);
+}
+
+@media (max-width: 620px) {
+  #root .assessment-create-modal {
+    width: 100%;
+  }
+
+  #root .assessment-create-modal .details-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Modern assessment library cards */

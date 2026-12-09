@@ -9,6 +9,7 @@ import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { apiRequest } from "../api";
 import { replacePatientText, shouldUseClientTerminology } from "../uiTerminology";
+import "./AssessmentModals.css";
 
 // Font Awesome
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -4016,7 +4017,7 @@ const compareQuestionOrder = (left, right) => {
                                   question: "",
                                   hyperlink: "",
                                   is_active: true,
-                                  question_type_id: questionTypes[0]?.question_type_id || "",
+                                  question_type_id: "",
                                   choices: [],
                                   conditional_response_enabled: false,
                                   conditional_response_option: "",
@@ -4468,7 +4469,7 @@ const compareQuestionOrder = (left, right) => {
                                   question: "",
                                   hyperlink: "",
                                   is_active: true,
-                                  question_type_id: questionTypes[0]?.question_type_id || "",
+                                  question_type_id: "",
                                   choices: [],
                                   conditional_response_enabled: false,
                                   conditional_response_option: "",
@@ -4572,7 +4573,7 @@ const compareQuestionOrder = (left, right) => {
                         question: "",
                         hyperlink: "",
                         is_active: true,
-                        question_type_id: questionTypes[0]?.question_type_id || "",
+                        question_type_id: "",
                         choices: [],
                         conditional_response_enabled: false,
                         conditional_response_option: "",
@@ -5135,6 +5136,9 @@ const compareQuestionOrder = (left, right) => {
             editingQuestion={editingQuestion}
             setEditingQuestion={setEditingQuestion}
             questionTypes={questionTypes}
+            onResponseTypeCreated={(createdResponseType) =>
+              setQuestionTypes((previous) => [...previous, createdResponseType])
+            }
             conditionalSections={conditionalSections}
             selectedQuestionType={selectedQuestionType}
             saving={saving}
@@ -5570,33 +5574,15 @@ const compareQuestionOrder = (left, right) => {
         )}
 
         {isNewSectionOpen && (
-          <div
-            style={{
-              position: "fixed",
-              inset: 0,
-              backgroundColor: "rgba(0,0,0,0.4)",
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              zIndex: 1300,
-            }}
-          >
-            <div
-              style={{
-                background: "#fff",
-                padding: "24px",
-                width: "500px",
-                borderRadius: "8px",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-              }}
-            >
+          <div className="assessment-modal-overlay">
+            <div className="assessment-modal-panel section-editor-modal">
               <h3 style={{ marginBottom: "16px" }}>
                 {editingSectionId
                   ? `Edit Section (Section ID: ${editingSectionId})`
                   : "Create New Section"}
               </h3>
 
-              <div style={{ marginBottom: "12px" }}>
+              <div className="section-editor-modal__field">
                 <label>Title</label>
                 <input
                   type="text"
@@ -5604,11 +5590,10 @@ const compareQuestionOrder = (left, right) => {
                   onChange={(e) =>
                     setNewSectionData({ ...newSectionData, title: e.target.value })
                   }
-                  style={{ width: "100%", padding: "8px" }}
                 />
               </div>
 
-              <div style={{ marginBottom: "12px" }}>
+              <div className="section-editor-modal__field">
                 <label>Description</label>
                 <textarea
                   rows={2}
@@ -5616,11 +5601,10 @@ const compareQuestionOrder = (left, right) => {
                   onChange={(e) =>
                     setNewSectionData({ ...newSectionData, description: e.target.value })
                   }
-                  style={{ width: "100%", padding: "8px" }}
                 />
               </div>
 
-              <div style={{ marginBottom: "16px" }}>
+              <div className="section-editor-modal__field">
                 <label>Instructions</label>
                 <textarea
                   rows={2}
@@ -5628,12 +5612,11 @@ const compareQuestionOrder = (left, right) => {
                   onChange={(e) =>
                     setNewSectionData({ ...newSectionData, instructions: e.target.value })
                   }
-                  style={{ width: "100%", padding: "8px" }}
                 />
               </div>
 
-              <div style={{ marginBottom: "16px" }}>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+              <div className="section-editor-modal__field">
+                <label className="section-editor-modal__checkbox">
                   <input
                     type="checkbox"
                     checked={Boolean(newSectionData.is_conditional)}
@@ -5648,7 +5631,7 @@ const compareQuestionOrder = (left, right) => {
                 </label>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <div className="section-editor-modal__actions">
                 <button
                   onClick={() => {
                     setIsNewSectionOpen(false);
