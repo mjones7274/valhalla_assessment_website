@@ -3619,14 +3619,17 @@ export default function RunAssessment({
           }
         }
       } else {
+        const currentSectionId = Number(
+          currentItem?.sectionId ??
+          currentItem?.questionSection?.section_id ??
+          currentItem?.questionSection?.section?.section_id
+        );
         const requestContext = {
           patientId: Number.isFinite(numericPatientId) && numericPatientId > 0 ? numericPatientId : null,
           assessmentId: Number.isFinite(numericAssessmentId) && numericAssessmentId > 0 ? numericAssessmentId : null,
-          sectionId: Number.isFinite(Number(currentItem?.assessmentSectionId))
-            ? Number(currentItem?.assessmentSectionId)
-            : Number.isFinite(Number(currentItem?.sectionId))
-              ? Number(currentItem?.sectionId)
-              : null,
+          sectionId: Number.isFinite(currentSectionId) && currentSectionId > 0
+            ? currentSectionId
+            : null,
           questionTypeId: Number.isFinite(Number(question?.question_type?.question_type_id))
             ? Number(question?.question_type?.question_type_id)
             : Number.isFinite(Number(question?.question_type_id))
@@ -3639,13 +3642,13 @@ export default function RunAssessment({
           answer_value: answerPayload,
           score_value: scoreValuePayload,
           calc_value: calcValuePayload,
+          ...(requestContext.sectionId ? { section_id: requestContext.sectionId } : {}),
         };
 
         const withOptionalContext = (payload) => ({
           ...payload,
           ...(requestContext.patientId ? { patient_id: requestContext.patientId } : {}),
           ...(requestContext.assessmentId ? { assessment_id: requestContext.assessmentId } : {}),
-          ...(requestContext.sectionId ? { section_id: requestContext.sectionId } : {}),
           ...(requestContext.questionTypeId ? { question_type_id: requestContext.questionTypeId } : {}),
         });
 
@@ -3668,31 +3671,19 @@ export default function RunAssessment({
           }),
           {
             attempt_id: attemptId,
-            question_id: questionNumericId,
-            answer_value: answerPayload,
-            score_value: scoreValuePayload,
-            calc_value: calcValuePayload,
+            ...baseCreatePayload,
           },
           {
             patient_assessment_attempt_id: attemptId,
-            question_id: questionNumericId,
-            answer_value: answerPayload,
-            score_value: scoreValuePayload,
-            calc_value: calcValuePayload,
+            ...baseCreatePayload,
           },
           {
             assessment_attempt_id: attemptId,
-            question_id: questionNumericId,
-            answer_value: answerPayload,
-            score_value: scoreValuePayload,
-            calc_value: calcValuePayload,
+            ...baseCreatePayload,
           },
           {
             patient_assessment_attempt: attemptId,
-            question_id: questionNumericId,
-            answer_value: answerPayload,
-            score_value: scoreValuePayload,
-            calc_value: calcValuePayload,
+            ...baseCreatePayload,
           },
         ];
 

@@ -888,6 +888,30 @@
   overflow-y: auto;
 }
 
+#root .modal.modern.api-debug-details-modal {
+  border: 1px solid var(--theme-card-border);
+  background: var(--theme-page-background) !important;
+  color: var(--theme-text-primary);
+}
+
+.api-debug-details-modal .modal-header h3 {
+  color: var(--theme-text-primary);
+}
+
+.api-debug-details-modal .detail-label {
+  color: var(--theme-text-muted);
+}
+
+#root .modal.modern.api-debug-details-modal .api-debug-details-grid .detail-value,
+#root .modal.modern.api-debug-details-modal .api-debug-details-grid .detail-value * {
+  color: #f8fbff !important;
+  -webkit-text-fill-color: #f8fbff;
+}
+
+.api-debug-details-modal .api-debug-json-label {
+  color: var(--theme-text-secondary);
+}
+
 .report-upload-test-modal {
   width: min(720px, calc(100vw - 36px));
 }

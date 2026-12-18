@@ -37,7 +37,6 @@ const PATIENT_TOKENS_ROTATE_API = `${API_BASE}/api/patient-tokens/rotate/`;
 const SEND_EMAIL_API = `${API_BASE}/api/send-email`;
 const SEND_EMAIL_API_ALT = `${API_BASE}/api/send-email/`;
 const ASSESSMENTS_API = `${API_BASE}/api/assessments/`;
-const COGNITRACKX_REPORT_HTML_API = `${API_BASE}/api/reports/cognitrackx/html`;
 const PEOPLE_API = `${API_BASE}/api/people/`;
 const PERSON_TYPES_API = `${API_BASE}/api/person-types/`;
 const PHONE_TYPES_API = `${API_BASE}/api/phone-types/`;
@@ -5835,7 +5834,6 @@ const PatientAssessmentsModal = ({
   onClose,
 }) => {
   const [attempts, setAttempts] = useState([]);
-  const [tokenExpirationByAttemptId, setTokenExpirationByAttemptId] = useState({});
   const [attemptProgressByAttemptId, setAttemptProgressByAttemptId] = useState({});
   const [refreshingAttemptByKey, setRefreshingAttemptByKey] = useState({});
   const [linkFeedbackByAttemptKey, setLinkFeedbackByAttemptKey] = useState({});
@@ -6321,21 +6319,6 @@ const PatientAssessmentsModal = ({
     return createdToken;
   }, []);
 
-  const fetchTokenExpiration = useCallback(async (tokenValue) => {
-    const normalizedToken = String(tokenValue ?? "").trim();
-    if (!normalizedToken) return "";
-
-    const response = await apiRequest(
-      `${API_BASE}/api/patient-tokens/${encodeURIComponent(normalizedToken)}/expiration/`
-    );
-    if (!response.ok) {
-      throw new Error(`Token expiration request failed with status ${response.status}`);
-    }
-
-    const payload = await response.json();
-    return String(payload?.expires_at ?? "").trim();
-  }, []);
-
   const loadAttemptsForPatient = useCallback(async () => {
     if (!patient?.patient_id) {
       setAttempts([]);
@@ -6515,38 +6498,6 @@ const PatientAssessmentsModal = ({
     };
   }, [inProgressAttemptIds, inProgressAttemptIdsKey, patient?.patient_id]);
 
-  const activeAttemptTokens = useMemo(() => attempts
-    .filter((attempt) => String(getAttemptStatus(attempt)).trim().toLowerCase() !== "completed")
-    .map((attempt) => ({
-      attemptId: Number(getAttemptId(attempt)),
-      token: getAttemptTokenValue(attempt),
-    }))
-    .filter(({ attemptId, token }) => Number.isFinite(attemptId) && attemptId > 0 && token), [attempts]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    const loadTokenExpirations = async () => {
-      const expirationEntries = await Promise.all(activeAttemptTokens.map(async ({ attemptId, token }) => {
-        try {
-          return [attemptId, await fetchTokenExpiration(token)];
-        } catch (error) {
-          console.error(`Load token expiration failed for attempt ${attemptId}`, error);
-          return [attemptId, ""];
-        }
-      }));
-
-      if (!cancelled) {
-        setTokenExpirationByAttemptId(Object.fromEntries(expirationEntries));
-      }
-    };
-
-    loadTokenExpirations();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeAttemptTokens, fetchTokenExpiration]);
-
   useEffect(() => {
     const loadData = async () => {
       if (!patient?.patient_id) return;
@@ -6679,6 +6630,20 @@ const PatientAssessmentsModal = ({
     const assessmentId = getAttemptAssessmentId(attempt);
     const found = assessments.find((assessment) => Number(assessment?.assessment_id) === assessmentId);
     return String(found?.codename ?? "").trim();
+  }, [assessments]);
+
+  const getAssessmentApiKey = useCallback((attempt) => {
+    const attemptApiKey =
+      attempt?.assessment?.api_key ??
+      attempt?.assessment_api_key ??
+      attempt?.api_key;
+    if (attemptApiKey) return String(attemptApiKey).trim();
+
+    const assessmentId = getAttemptAssessmentId(attempt);
+    const found = assessments.find(
+      (assessment) => Number(assessment?.assessment_id) === assessmentId
+    );
+    return String(found?.api_key ?? "").trim();
   }, [assessments]);
 
   const getAttemptFeedbackKey = (attempt) => {
@@ -7294,20 +7259,27 @@ const PatientAssessmentsModal = ({
       if (!rotatedToken) {
         throw new Error("Token rotation response did not include token value.");
       }
-      const rotatedTokenExpiration = await fetchTokenExpiration(rotatedToken);
+      let rotatedTokenExpiration = String(tokenPayload?.expires_at ?? "").trim();
+      if (!rotatedTokenExpiration) {
+        const refreshedAttempts = await loadAttemptsForPatient();
+        const refreshedAttempt = refreshedAttempts.find(
+          (attemptItem) => Number(getAttemptId(attemptItem)) === attemptId
+        );
+        rotatedTokenExpiration = String(
+          getAttemptTokenExpiration(refreshedAttempt ?? {})
+        ).trim();
+      }
 
       setAttempts((prev) => prev.map((attemptItem) =>
         Number(getAttemptId(attemptItem)) === attemptId
           ? {
               ...attemptItem,
               token: rotatedToken,
+              expires_at: rotatedTokenExpiration,
+              token_expires_at: rotatedTokenExpiration,
             }
           : attemptItem
       ));
-      setTokenExpirationByAttemptId((prev) => ({
-        ...prev,
-        [attemptId]: rotatedTokenExpiration,
-      }));
 
       await sendAssessmentLinkEmail({
         recipientEmail: patient?.email,
@@ -7322,7 +7294,7 @@ const PatientAssessmentsModal = ({
     } finally {
       setRotatingTokenAttemptId(null);
     }
-  }, [buildAssessmentLink, fetchTokenExpiration, patient?.email, sendAssessmentLinkEmail, showLinkFeedback]);
+  }, [buildAssessmentLink, loadAttemptsForPatient, patient?.email, sendAssessmentLinkEmail, showLinkFeedback]);
 
   const handleDisableAssessment = async (attempt) => {
     let attemptId =
@@ -7727,15 +7699,27 @@ const PatientAssessmentsModal = ({
         }
       }
 
-      const reportResponse = await apiRequest(COGNITRACKX_REPORT_HTML_API, {
+      const assessmentApiKey = getAssessmentApiKey(attempt);
+      if (!assessmentApiKey) {
+        throw new Error("Could not determine the assessment API key for report generation.");
+      }
+
+      const reportResponse = await apiRequest(
+        `${API_BASE}/api/reports/${encodeURIComponent(assessmentApiKey)}/html`,
+        {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           patient_assessment_attempt_id: attemptId,
         }),
-      });
+        }
+      );
 
       if (!reportResponse.ok) {
+        if (reportResponse.status === 404) {
+          throw new Error("Report template not setup for this assessment");
+        }
+
         const errorMessage = await getResponseErrorMessage(reportResponse);
         throw new Error(`Report request failed: ${errorMessage}`);
       }
@@ -8060,6 +8044,12 @@ const PatientAssessmentsModal = ({
           <button className="icon-close" onClick={handleCloseModal}>✕</button>
         </div>
 
+        {generatedReportError && (
+          <div className="patient-assessments-report-error" role="alert">
+            {generatedReportError}
+          </div>
+        )}
+
         <div className="assessment-event-row">
           <div className="assessment-dropdown-label">Associated Injury Event</div>
           <div className="assessment-event-dropdown" ref={eventDropdownRef}>
@@ -8234,8 +8224,10 @@ const PatientAssessmentsModal = ({
                     ""
                   );
                   const tokenExpirationText = formatTokenExpirationDate(
-                    tokenExpirationByAttemptId[Number(attemptId)] ??
                     getAttemptTokenExpiration(attempt)
+                  );
+                  const showsClassification = [1001, 1003].includes(
+                    getAttemptAssessmentId(attempt)
                   );
                   const classificationLabel = String(attempt?.classification || "").trim() || "Classification Pending";
                   const classificationPillStyle = getAssessmentClassificationPillStyle(classificationLabel);
@@ -8331,7 +8323,7 @@ const PatientAssessmentsModal = ({
                               {statusLabel}
                             </span>
                           </span>
-                          {isCompleted && (
+                          {isCompleted && showsClassification && (
                             <span
                               className="assessment-classification-badge"
                               style={{
@@ -8811,17 +8803,19 @@ const PatientAssessmentsModal = ({
                   <h3>
                     {`${getAssessmentName(selectedAnswersAttempt)} - ${`${patient?.first_name ?? ""} ${patient?.last_name ?? ""}`.trim() || patient?.email || "Patient"}`}
                   </h3>
-                  <div className="patient-answers-score-pill-wrap">
-                    <span
-                      className="patient-answers-score-pill"
-                      style={{
-                        ...getAssessmentClassificationPillStyle(selectedAnswersAttempt?.classification),
-                        fontWeight: 700,
-                      }}
-                    >
-                      {String(selectedAnswersAttempt?.classification || "").trim() || "Classification Pending"}
-                    </span>
-                  </div>
+                  {[1001, 1003].includes(getAttemptAssessmentId(selectedAnswersAttempt || {})) && (
+                    <div className="patient-answers-score-pill-wrap">
+                      <span
+                        className="patient-answers-score-pill"
+                        style={{
+                          ...getAssessmentClassificationPillStyle(selectedAnswersAttempt?.classification),
+                          fontWeight: 700,
+                        }}
+                      >
+                        {String(selectedAnswersAttempt?.classification || "").trim() || "Classification Pending"}
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <button className="icon-close" onClick={() => setShowAnswersModal(false)}>✕</button>
               </div>
