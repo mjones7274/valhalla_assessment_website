@@ -1,16 +1,19 @@
 // src/routes/QuestionModal.js
 import React from "react";
 import { apiRequest } from "../api";
+import "./AssessmentModals.css";
 
 const inputStyle = {
   width: "100%",
   minWidth: 0,
   padding: "10px 12px",
-  background: "#f5f6f8",
-  border: "none",
+  background: "#0f1a2d",
+  color: "var(--theme-text-primary)",
+  border: "1px solid #334766",
   borderRadius: "6px",
   fontSize: "0.95rem",
   boxSizing: "border-box",
+  colorScheme: "dark",
 };
 
 const numberInputStyle = {
@@ -19,7 +22,7 @@ const numberInputStyle = {
 };
 
 const labelStyle = {
-  color: "#2563eb",
+  color: "#7dd3fc",
   fontWeight: 600,
 };
 
@@ -40,6 +43,9 @@ const isSignatureAgreementQuestionType = (questionTypeId, description) =>
 const isMultipleSelectQuestionType = (questionTypeId, description) =>
   Number(questionTypeId) === 28 ||
   normalizeQuestionTypeDescription(description) === "multiple_select";
+
+const isCheckedValue = (value) =>
+  value === true || value === 1 || ["true", "1"].includes(String(value).toLowerCase());
 
 const normalizeChoiceCategoryValue = (value) => String(value ?? "").trim();
 
@@ -78,6 +84,36 @@ const normalizeChoiceForEditing = (choice = {}, fallbackOrder = 0) => ({
   order: Number(choice?.order ?? fallbackOrder),
 });
 
+const getResponseTypeChoices = (questionType) => {
+  let options = questionType?.options;
+
+  if (typeof options === "string") {
+    try {
+      options = JSON.parse(options);
+    } catch {
+      options = [];
+    }
+  }
+
+  if (Array.isArray(options)) {
+    return options.map((option, index) =>
+      normalizeChoiceForEditing(option, index + 1)
+    );
+  }
+
+  if (options && typeof options === "object") {
+    return Object.entries(options).map(([option, value], index) =>
+      normalizeChoiceForEditing(
+        value && typeof value === "object"
+          ? { ...value, option: value.option ?? option }
+          : { option, value },
+        index + 1
+      )
+    );
+  }
+
+  return [];
+};
 
 export default function QuestionModal({
   isOpen,
@@ -85,6 +121,7 @@ export default function QuestionModal({
   editingQuestion,
   setEditingQuestion,
   questionTypes,
+  onResponseTypeCreated,
   conditionalSections,
   selectedQuestionType,
   saving,
@@ -94,6 +131,16 @@ export default function QuestionModal({
   const optionInputRefs = React.useRef({});
   const nextOptionFocusIndexRef = React.useRef(null);
   const [symptomCategories, setSymptomCategories] = React.useState([]);
+  const [isResponseTypePickerOpen, setIsResponseTypePickerOpen] = React.useState(false);
+  const [previewResponseTypeId, setPreviewResponseTypeId] = React.useState(
+    editingQuestion?.question_type_id ?? ""
+  );
+  const [responseTypeEditMode, setResponseTypeEditMode] = React.useState(null);
+  const [responseTypeDescriptionDraft, setResponseTypeDescriptionDraft] = React.useState("");
+  const [multipleAnswersAllowedDraft, setMultipleAnswersAllowedDraft] = React.useState(false);
+  const [responseTypeOptionsDraft, setResponseTypeOptionsDraft] = React.useState([]);
+  const [responseTypeSaveError, setResponseTypeSaveError] = React.useState("");
+  const [savingResponseType, setSavingResponseType] = React.useState(false);
   const choicesLength = editingQuestion?.choices?.length ?? 0;
 
   const isMultipleSelect = isMultipleSelectQuestionType(
@@ -240,6 +287,148 @@ export default function QuestionModal({
     editingQuestion.target_section_id === null
       ? ""
       : String(editingQuestion.target_section_id);
+  const previewResponseType = (questionTypes || []).find(
+    (questionType) =>
+      Number(questionType?.question_type_id) === Number(previewResponseTypeId)
+  );
+  const selectedResponseType = (questionTypes || []).find(
+    (questionType) =>
+      Number(questionType?.question_type_id) ===
+      Number(editingQuestion.question_type_id)
+  );
+  const selectedResponseTypeName = String(
+    selectedResponseType?.description ?? ""
+  ).replace(/_/g, " ");
+  const sortedResponseTypes = [...(questionTypes || [])].sort((left, right) =>
+    String(left?.description ?? "").trim().localeCompare(
+      String(right?.description ?? "").trim(),
+      undefined,
+      { sensitivity: "base" }
+    )
+  );
+  const previewResponseTypeChoices = getResponseTypeChoices(previewResponseType).sort(
+    (left, right) => left.order - right.order
+  );
+
+  const applyResponseType = (questionType) => {
+    if (!questionType) return;
+
+    const isSignatureAgreement = isSignatureAgreementQuestionType(
+      questionType.question_type_id,
+      questionType.description
+    );
+    const choices = getResponseTypeChoices(questionType);
+
+    setEditingQuestion({
+      ...editingQuestion,
+      question_type_id: Number(questionType.question_type_id),
+      choices: isSignatureAgreement ? editingQuestion.choices : choices,
+      choices_json: isSignatureAgreement
+        ? typeof editingQuestion.choices_json === "string"
+          ? editingQuestion.choices_json
+          : JSON.stringify(editingQuestion.choices ?? [], null, 2)
+        : "",
+    });
+  };
+
+  const closeResponseTypePicker = () => {
+    setIsResponseTypePickerOpen(false);
+    setResponseTypeEditMode(null);
+    setResponseTypeSaveError("");
+  };
+
+  const beginCreatingResponseType = () => {
+    setResponseTypeEditMode("create");
+    setResponseTypeDescriptionDraft("");
+    setMultipleAnswersAllowedDraft(false);
+    setResponseTypeOptionsDraft([]);
+    setResponseTypeSaveError("");
+  };
+
+  const beginCloningResponseType = () => {
+    if (!previewResponseType) return;
+
+    setResponseTypeEditMode("clone");
+    setResponseTypeDescriptionDraft(String(previewResponseType.description ?? ""));
+    setMultipleAnswersAllowedDraft(
+      isCheckedValue(previewResponseType.multiple_answers_allowed)
+    );
+    setResponseTypeOptionsDraft(getResponseTypeChoices(previewResponseType));
+    setResponseTypeSaveError("");
+  };
+
+  const saveResponseType = async () => {
+    if (!responseTypeEditMode) return;
+
+    const description = responseTypeDescriptionDraft.trim();
+    if (!description) {
+      setResponseTypeSaveError("Type description is required.");
+      return;
+    }
+
+    setSavingResponseType(true);
+    setResponseTypeSaveError("");
+
+    const options = responseTypeOptionsDraft.map((choice, index) => ({
+      ...choice,
+      option: String(choice.option ?? ""),
+      option_more_info: String(choice.option_more_info ?? ""),
+      value: Number.isFinite(Number(choice.value)) ? Number(choice.value) : 0,
+      order: Number.isFinite(Number(choice.order))
+        ? Number(choice.order)
+        : index + 1,
+    }));
+    const payload = {
+      description,
+      multiple_answers_allowed: Boolean(multipleAnswersAllowedDraft),
+      options,
+    };
+
+    try {
+      const response = await apiRequest(
+        `${process.env.REACT_APP_API_URL_BASE}/api/question-types/`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
+
+      if (!response.ok) {
+        const errorBody = await response.text().catch(() => "");
+        throw new Error(
+          errorBody || `Create response type failed with status ${response.status}`
+        );
+      }
+
+      const savedResponseType = await response.json();
+      const questionTypeId =
+        savedResponseType?.question_type_id ?? savedResponseType?.id;
+      if (questionTypeId === undefined || questionTypeId === null) {
+        throw new Error("The API did not return an ID for the new response type.");
+      }
+
+      const createdResponseType = {
+        ...payload,
+        ...savedResponseType,
+        question_type_id: Number(questionTypeId),
+      };
+
+      onResponseTypeCreated(createdResponseType);
+      setPreviewResponseTypeId(createdResponseType.question_type_id);
+      applyResponseType(createdResponseType);
+      closeResponseTypePicker();
+    } catch (error) {
+      console.error("Create response type failed", error);
+      setResponseTypeSaveError(
+        error instanceof Error && error.message
+          ? error.message
+          : "Unable to save the response type."
+      );
+    } finally {
+      setSavingResponseType(false);
+    }
+  };
   const subQuestionTypeId =
     editingQuestion.sub_question_type === undefined ||
     editingQuestion.sub_question_type === null
@@ -253,38 +442,10 @@ export default function QuestionModal({
     // console.log("sorted choices", sortedChoices)
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        backgroundColor: "rgba(0,0,0,0.45)",
-        display: "flex",
-        justifyContent: "center",
-        alignItems: "center",
-        zIndex: 1000,
-        padding: "24px",
-      }}
-    >
-      <div
-        style={{
-          background: "#fff",
-          width: "900px",
-          maxHeight: "90vh",
-          borderRadius: "12px",
-          display: "flex",
-          flexDirection: "column",
-          boxShadow: "0 12px 40px rgba(0,0,0,0.2)",
-        }}
-      >
+    <div className="assessment-modal-overlay">
+      <div className="assessment-modal-panel question-editor-modal">
         {/* Header */}
-        <div
-          style={{
-            padding: "20px 24px",
-            borderBottom: "1px solid #eee",
-            fontWeight: 600,
-            fontSize: "1.1rem",
-          }}
-        >
+        <div className="question-editor-modal__header">
           {isCreateMode
             ? hideConditionalResponseControls
               ? "Add Question - Conditional Flow"
@@ -293,7 +454,7 @@ export default function QuestionModal({
         </div>
 
         {/* Body */}
-        <div style={{ padding: "24px", overflowY: "auto" }}>
+        <div className="question-editor-modal__body">
           {/* Title */}
           <div style={{ marginBottom: "16px" }}>
             <label style={labelStyle}>Title</label>
@@ -412,105 +573,67 @@ export default function QuestionModal({
             </label>
           </div>
 
-          <div style={{ marginBottom: "16px" }}>
-            <label style={labelStyle}>Subquestion Type</label>
-            <select
-              style={{
-                ...inputStyle,
-                opacity: editingQuestion.has_subquestion ? 1 : 0.6,
-                cursor: editingQuestion.has_subquestion ? "pointer" : "not-allowed",
+          <div className="response-type-selection-row">
+            <button
+              type="button"
+              className="response-type-picker-trigger"
+              onClick={() => {
+                setPreviewResponseTypeId(editingQuestion.question_type_id);
+                setIsResponseTypePickerOpen(true);
               }}
-              value={subQuestionTypeId}
-              disabled={!editingQuestion.has_subquestion}
-              onChange={(e) =>
-                setEditingQuestion({
-                  ...editingQuestion,
-                  sub_question_type: e.target.value ? Number(e.target.value) : "",
-                })
-              }
             >
-              <option value="">Select subquestion type</option>
-              {questionTypes.map((qt) => (
-                <option key={`sub-question-type-${qt.question_type_id}`} value={qt.question_type_id}>
-                  {qt.description.replace(/_/g, " ")}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div style={{ marginBottom: "16px" }}>
-            <label style={labelStyle}>Subquestion Prompt</label>
+              Select Response Type
+            </button>
             <input
-              style={{
-                ...inputStyle,
-                opacity: editingQuestion.has_subquestion ? 1 : 0.6,
-                cursor: editingQuestion.has_subquestion ? "text" : "not-allowed",
-              }}
-              value={subQuestionPrompt}
-              disabled={!editingQuestion.has_subquestion}
-              onChange={(e) =>
-                setEditingQuestion({
-                  ...editingQuestion,
-                  sub_question_prompt: e.target.value,
-                })
-              }
+              type="text"
+              className="selected-response-type"
+              aria-label="Selected response type"
+              readOnly
+              value={selectedResponseTypeName}
             />
           </div>
 
-          {/* Question Type */}
-          <div style={{ marginBottom: "16px" }}>
-            <label style={labelStyle}>Question Response Types</label>
-            <select
-              style={inputStyle}
-              value={editingQuestion.question_type_id}
-              onChange={(e) => {
-                const newTypeId = Number(e.target.value);
-                const qt = questionTypes.find(
-                    (t) => t.question_type_id === newTypeId
-                );
-                const isNextSignatureAgreement = isSignatureAgreementQuestionType(
-                  newTypeId,
-                  qt?.description
-                );
+          {editingQuestion.has_subquestion && (
+            <>
+              <div style={{ marginBottom: "16px" }}>
+                <label style={labelStyle}>Subquestion Type</label>
+                <select
+                  style={inputStyle}
+                  value={subQuestionTypeId}
+                  onChange={(e) =>
+                    setEditingQuestion({
+                      ...editingQuestion,
+                      sub_question_type: e.target.value ? Number(e.target.value) : "",
+                    })
+                  }
+                >
+                  <option value="">Select subquestion type</option>
+                  {questionTypes.map((qt) => (
+                    <option
+                      key={`sub-question-type-${qt.question_type_id}`}
+                      value={qt.question_type_id}
+                    >
+                      {qt.description.replace(/_/g, " ")}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                const options = qt?.options;
-                const nextChoices = Array.isArray(options)
-                  ? options.map((opt, idx) => normalizeChoiceForEditing(opt, idx + 1))
-                  : options && typeof options === "object"
-                    ? Object.entries(options).map(([option, value], idx) =>
-                        normalizeChoiceForEditing(
-                          {
-                            option,
-                            option_more_info: "",
-                            report_verbiage: "",
-                            value,
-                            order: idx + 1,
-                          },
-                          idx + 1
-                        )
-                      )
-                    : [];
-
-                setEditingQuestion({
-                    ...editingQuestion,
-                    question_type_id: newTypeId,
-                    choices: isNextSignatureAgreement ? editingQuestion.choices : nextChoices,
-                    choices_json: isNextSignatureAgreement
-                      ? typeof editingQuestion.choices_json === "string"
-                        ? editingQuestion.choices_json
-                        : JSON.stringify(editingQuestion.choices ?? [], null, 2)
-                      : "",
-                });
-            }}
-
-            >
-              {questionTypes.map((qt) => (
-                <option key={qt.question_type_id} value={qt.question_type_id}>
-                  {qt.description.replace(/_/g, " ")}
-                </option>
-              ))}
-            </select>
-          </div>
+              <div style={{ marginBottom: "16px" }}>
+                <label style={labelStyle}>Subquestion Prompt</label>
+                <input
+                  style={inputStyle}
+                  value={subQuestionPrompt}
+                  onChange={(e) =>
+                    setEditingQuestion({
+                      ...editingQuestion,
+                      sub_question_prompt: e.target.value,
+                    })
+                  }
+                />
+              </div>
+            </>
+          )}
 
           {(isPerformTaskVideo || isSignatureAgreement) && (
             <div style={{ marginBottom: "16px" }}>
@@ -570,10 +693,12 @@ export default function QuestionModal({
               style={{
                 fontWeight: 600,
                 marginBottom: "8px",
-                color: "#2563eb",
+                color: "#7dd3fc",
               }}
             >
-              {isSignatureAgreement ? "Response JSON" : "Response Options"}
+              {isSignatureAgreement
+                ? "Response JSON"
+                : "Response Options (Edit for this question only)"}
             </div>
 
             {isSignatureAgreement ? (
@@ -608,7 +733,7 @@ export default function QuestionModal({
                     style={{
                       ...responseOptionHeaderTextStyle,
                       fontSize: "0.8rem",
-                      color: "#666",
+                      color: "var(--theme-text-muted)",
                       paddingTop: "6px",
                       paddingBottom: "6px",
                     }}
@@ -619,7 +744,7 @@ export default function QuestionModal({
                     style={{
                       ...responseOptionHeaderTextStyle,
                       fontSize: "0.8rem",
-                      color: "#666",
+                      color: "var(--theme-text-muted)",
                       paddingTop: "6px",
                       paddingBottom: "6px",
                     }}
@@ -631,7 +756,7 @@ export default function QuestionModal({
                       style={{
                         ...responseOptionHeaderTextStyle,
                         fontSize: "0.8rem",
-                        color: "#666",
+                        color: "var(--theme-text-muted)",
                         paddingTop: "6px",
                         paddingBottom: "6px",
                       }}
@@ -642,7 +767,7 @@ export default function QuestionModal({
                   <div
                     style={{
                       fontSize: "0.8rem",
-                      color: "#666",
+                      color: "var(--theme-text-muted)",
                       textAlign: "center",
                       paddingTop: "6px",
                       paddingBottom: "6px",
@@ -653,7 +778,7 @@ export default function QuestionModal({
                   <div
                     style={{
                       fontSize: "0.8rem",
-                      color: "#666",
+                      color: "var(--theme-text-muted)",
                       textAlign: "center",
                       paddingTop: "6px",
                       paddingBottom: "6px",
@@ -791,7 +916,7 @@ export default function QuestionModal({
                         marginTop: "8px",
                         background: "transparent",
                         border: "none",
-                        color: "#2563eb",
+                        color: "#7dd3fc",
                         cursor: "pointer",
                     }}
                     onClick={() =>
@@ -932,18 +1057,10 @@ export default function QuestionModal({
         </div>
 
         {/* Footer */}
-        <div
-          style={{
-            padding: "16px 24px",
-            borderTop: "1px solid #eee",
-            display: "flex",
-            justifyContent: "flex-end",
-            gap: "12px",
-          }}
-        >
+        <div className="question-editor-modal__footer">
           <button onClick={onCancel}>Cancel</button>
           <button
-            disabled={saving}
+            disabled={saving || !editingQuestion.question_type_id}
             onClick={() =>
               onSave({
                 isConditionalResponseEnabled,
@@ -957,6 +1074,273 @@ export default function QuestionModal({
           </button>
         </div>
       </div>
+      {isResponseTypePickerOpen && (
+        <div className="assessment-modal-overlay response-type-picker-overlay">
+          <section
+            className="assessment-modal-panel response-type-picker"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="response-type-picker-title"
+          >
+            <header className="response-type-picker__header">
+              <h2 id="response-type-picker-title">Select Response Type</h2>
+              <button
+                type="button"
+                aria-label="Close response type selector"
+                disabled={savingResponseType}
+                onClick={closeResponseTypePicker}
+              >
+                Close
+              </button>
+            </header>
+
+            <div className="response-type-picker__content">
+              <nav className="response-type-picker__list" aria-label="Response types">
+                {sortedResponseTypes.map((questionType) => {
+                  const questionTypeId = Number(questionType?.question_type_id);
+                  const isSelected =
+                    questionTypeId === Number(previewResponseTypeId);
+
+                  return (
+                    <button
+                      key={questionType?.question_type_id}
+                      type="button"
+                      className={`response-type-picker__list-item${isSelected ? " is-selected" : ""}`}
+                      aria-pressed={isSelected}
+                      disabled={Boolean(responseTypeEditMode) || savingResponseType}
+                      onClick={() => setPreviewResponseTypeId(questionTypeId)}
+                    >
+                      {String(questionType?.description ?? "").replace(/_/g, " ")}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <div className="response-type-picker__details">
+                {responseTypeEditMode ? (
+                  <label className="response-type-picker__field">
+                    <span>Type Description</span>
+                    <input
+                      type="text"
+                      value={responseTypeDescriptionDraft}
+                      disabled={savingResponseType}
+                      onChange={(event) =>
+                        setResponseTypeDescriptionDraft(event.target.value)
+                      }
+                    />
+                  </label>
+                ) : (
+                  <h3>
+                    {String(previewResponseType?.description ?? "").replace(/_/g, " ")}
+                  </h3>
+                )}
+
+                <label className="response-type-picker__multiple-answers">
+                  <input
+                    type="checkbox"
+                    checked={
+                      responseTypeEditMode
+                        ? multipleAnswersAllowedDraft
+                        : isCheckedValue(previewResponseType?.multiple_answers_allowed)
+                    }
+                    disabled={!responseTypeEditMode || savingResponseType}
+                    onChange={(event) =>
+                      setMultipleAnswersAllowedDraft(event.target.checked)
+                    }
+                  />
+                  Multiple Answers Allowed
+                </label>
+
+                {responseTypeEditMode || previewResponseTypeChoices.length ? (
+                  <div className="response-type-picker__table">
+                    <div
+                      className={`response-type-picker__row response-type-picker__row--header${
+                        responseTypeEditMode ? " is-editable" : ""
+                      }`}
+                    >
+                      <span>Option</span>
+                      <span>Option More Info</span>
+                      <span>Value</span>
+                      <span>Order</span>
+                      {responseTypeEditMode && <span aria-hidden="true" />}
+                    </div>
+                    {(responseTypeEditMode
+                      ? responseTypeOptionsDraft
+                      : previewResponseTypeChoices
+                    ).map((choice, index) => (
+                      <div
+                        className={`response-type-picker__row${
+                          responseTypeEditMode ? " is-editable" : ""
+                        }`}
+                        key={`${previewResponseTypeId}-${index}`}
+                      >
+                        {responseTypeEditMode ? (
+                          <>
+                            <input
+                              aria-label={`Option ${index + 1}`}
+                              value={choice.option}
+                              disabled={savingResponseType}
+                              onChange={(event) =>
+                                setResponseTypeOptionsDraft((previous) =>
+                                  previous.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? { ...row, option: event.target.value }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                            <input
+                              aria-label={`Option More Info ${index + 1}`}
+                              value={choice.option_more_info}
+                              disabled={savingResponseType}
+                              onChange={(event) =>
+                                setResponseTypeOptionsDraft((previous) =>
+                                  previous.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? {
+                                          ...row,
+                                          option_more_info: event.target.value,
+                                        }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                            <input
+                              aria-label={`Value ${index + 1}`}
+                              type="number"
+                              value={choice.value}
+                              disabled={savingResponseType}
+                              onChange={(event) =>
+                                setResponseTypeOptionsDraft((previous) =>
+                                  previous.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? { ...row, value: event.target.value }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                            <input
+                              aria-label={`Order ${index + 1}`}
+                              type="number"
+                              value={choice.order}
+                              disabled={savingResponseType}
+                              onChange={(event) =>
+                                setResponseTypeOptionsDraft((previous) =>
+                                  previous.map((row, rowIndex) =>
+                                    rowIndex === index
+                                      ? { ...row, order: event.target.value }
+                                      : row
+                                  )
+                                )
+                              }
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Remove option ${index + 1}`}
+                              disabled={savingResponseType}
+                              onClick={() =>
+                                setResponseTypeOptionsDraft((previous) =>
+                                  previous.filter((_, rowIndex) => rowIndex !== index)
+                                )
+                              }
+                            >
+                              ×
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <span>{choice.option || "—"}</span>
+                            <span>{choice.option_more_info || "—"}</span>
+                            <span>{choice.value}</span>
+                            <span>{choice.order}</span>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="response-type-picker__empty">
+                    No predefined response options for this type.
+                  </p>
+                )}
+                {responseTypeEditMode && (
+                  <button
+                    type="button"
+                    className="response-type-picker__add-option"
+                    disabled={savingResponseType}
+                    onClick={() =>
+                      setResponseTypeOptionsDraft((previous) => [
+                        ...previous,
+                        normalizeChoiceForEditing(
+                          {
+                            option: "",
+                            option_more_info: "",
+                            value: 0,
+                            order: previous.length + 1,
+                          },
+                          previous.length + 1
+                        ),
+                      ])
+                    }
+                  >
+                    + Add Response
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <footer className="response-type-picker__footer">
+              <button
+                type="button"
+                disabled={Boolean(responseTypeEditMode) || savingResponseType}
+                onClick={closeResponseTypePicker}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingResponseType}
+                onClick={beginCreatingResponseType}
+              >
+                Create New
+              </button>
+              <button
+                type="button"
+                disabled={!previewResponseType || savingResponseType}
+                onClick={beginCloningResponseType}
+              >
+                Clone This Response Type
+              </button>
+              <button
+                type="button"
+                className="response-type-picker__apply"
+                disabled={!responseTypeEditMode || savingResponseType}
+                onClick={saveResponseType}
+              >
+                {savingResponseType ? "Saving..." : "Save"}
+              </button>
+              <button
+                type="button"
+                disabled={!previewResponseType || Boolean(responseTypeEditMode) || savingResponseType}
+                onClick={() => {
+                  applyResponseType(previewResponseType);
+                  closeResponseTypePicker();
+                }}
+              >
+                Use This Response Type
+              </button>
+            </footer>
+            {responseTypeSaveError && (
+              <p className="response-type-picker__error" role="alert">
+                {responseTypeSaveError}
+              </p>
+            )}
+          </section>
+        </div>
+      )}
     </div>
   );
 }

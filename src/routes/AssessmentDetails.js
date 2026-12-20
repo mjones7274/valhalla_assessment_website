@@ -9,6 +9,7 @@ import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { apiRequest } from "../api";
 import { replacePatientText, shouldUseClientTerminology } from "../uiTerminology";
+import "./AssessmentModals.css";
 
 // Font Awesome
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -205,6 +206,7 @@ function AssessmentDetails() {
   const [expandedSections, setExpandedSections] = useState(() => new Set());
   const [isEditAssessmentOpen, setIsEditAssessmentOpen] = useState(false);
   const [isRunAssessmentOpen, setIsRunAssessmentOpen] = useState(false);
+  const [isQuestionResponsivePreviewOpen, setIsQuestionResponsivePreviewOpen] = useState(false);
   const [isExampleReportOpen, setIsExampleReportOpen] = useState(false);
   const [isTranslationsOpen, setIsTranslationsOpen] = useState(false);
   const [isSectionTranslationsOpen, setIsSectionTranslationsOpen] = useState(false);
@@ -717,6 +719,7 @@ function AssessmentDetails() {
 
     setQuestionTranslationError("");
     setQuestionTranslationSuccessMessage("");
+    setIsQuestionResponsivePreviewOpen(false);
     setRunSectionsOverride(previewSections);
     setRunRequestFnOverride(() => previewRequestFn);
     setRunStartQuestionSectionId(activeQuestionTranslationTarget.question_section_id ?? null);
@@ -2553,6 +2556,7 @@ const compareQuestionOrder = (left, right) => {
 
   const handleCloseRunAssessment = () => {
     setIsRunAssessmentOpen(false);
+    setIsQuestionResponsivePreviewOpen(false);
     clearRunAssessmentPreviewOverrides();
   };
 
@@ -2938,6 +2942,26 @@ const compareQuestionOrder = (left, right) => {
   //   color: "#555",
   // };
 
+  const runAssessmentProps = {
+    isOpen: isRunAssessmentOpen,
+    onClose: handleCloseRunAssessment,
+    assessmentName: assessmentDetails?.name,
+    assessmentId: Number(assessmentDetails?.assessment_id ?? id ?? 0) || null,
+    shouldPersistAssessmentResponses: false,
+    signatureAgreementEmailRecipient: "mike@valhallahealth.org",
+    patientId: Number.isFinite(runPatientId) && runPatientId > 0 ? runPatientId : null,
+    patientEventId:
+      Number.isFinite(runPatientEventId) && runPatientEventId > 0
+        ? runPatientEventId
+        : null,
+    sections: runSectionsOverride || groupedSections,
+    startQuestionSectionId: runStartQuestionSectionId,
+    startQuestionId: runStartQuestionId,
+    forceConditionalSourceQuestionId: runForceConditionalSourceQuestionId,
+    forceConditionalTargetSectionId: runForceConditionalTargetSectionId,
+    requestFn: runRequestFnOverride || apiRequest,
+  };
+
   return (
     <div
       style={{
@@ -2987,6 +3011,7 @@ const compareQuestionOrder = (left, right) => {
           <button
             onClick={() => {
               clearRunAssessmentPreviewOverrides();
+              setIsQuestionResponsivePreviewOpen(false);
               setRunStartQuestionSectionId(null);
               setRunStartQuestionId(null);
               setRunForceConditionalSourceQuestionId(null);
@@ -3500,6 +3525,7 @@ const compareQuestionOrder = (left, right) => {
                             style={viewIconStyle}
                             onClick={() => {
                               clearRunAssessmentPreviewOverrides();
+                              setIsQuestionResponsivePreviewOpen(true);
                               setRunStartQuestionSectionId(qs.question_section_id);
                               setRunStartQuestionId(qs.question.question_id);
                               setRunForceConditionalSourceQuestionId(null);
@@ -3759,6 +3785,7 @@ const compareQuestionOrder = (left, right) => {
                                   style={viewIconStyle}
                                   onClick={() => {
                                     clearRunAssessmentPreviewOverrides();
+                                    setIsQuestionResponsivePreviewOpen(true);
                                     const flowQuestionSectionId = Number(
                                       flowQuestionForRow?.question_section_id ??
                                         flowQuestionForRow?.question_section?.question_section_id ??
@@ -4016,7 +4043,7 @@ const compareQuestionOrder = (left, right) => {
                                   question: "",
                                   hyperlink: "",
                                   is_active: true,
-                                  question_type_id: questionTypes[0]?.question_type_id || "",
+                                  question_type_id: "",
                                   choices: [],
                                   conditional_response_enabled: false,
                                   conditional_response_option: "",
@@ -4185,6 +4212,7 @@ const compareQuestionOrder = (left, right) => {
                                 style={viewIconStyle}
                                 onClick={() => {
                                   clearRunAssessmentPreviewOverrides();
+                                  setIsQuestionResponsivePreviewOpen(true);
                                   const flowQuestionSectionId = Number(
                                     flowQ?.question_section_id ??
                                       flowQ?.question_section?.question_section_id ??
@@ -4468,7 +4496,7 @@ const compareQuestionOrder = (left, right) => {
                                   question: "",
                                   hyperlink: "",
                                   is_active: true,
-                                  question_type_id: questionTypes[0]?.question_type_id || "",
+                                  question_type_id: "",
                                   choices: [],
                                   conditional_response_enabled: false,
                                   conditional_response_option: "",
@@ -4572,7 +4600,7 @@ const compareQuestionOrder = (left, right) => {
                         question: "",
                         hyperlink: "",
                         is_active: true,
-                        question_type_id: questionTypes[0]?.question_type_id || "",
+                        question_type_id: "",
                         choices: [],
                         conditional_response_enabled: false,
                         conditional_response_option: "",
@@ -5135,6 +5163,9 @@ const compareQuestionOrder = (left, right) => {
             editingQuestion={editingQuestion}
             setEditingQuestion={setEditingQuestion}
             questionTypes={questionTypes}
+            onResponseTypeCreated={(createdResponseType) =>
+              setQuestionTypes((previous) => [...previous, createdResponseType])
+            }
             conditionalSections={conditionalSections}
             selectedQuestionType={selectedQuestionType}
             saving={saving}
@@ -5570,33 +5601,15 @@ const compareQuestionOrder = (left, right) => {
         )}
 
         {isNewSectionOpen && (
-          <div
-            style={{
-              position: "fixed",
-              inset: 0,
-              backgroundColor: "rgba(0,0,0,0.4)",
-              display: "flex",
-              justifyContent: "center",
-              alignItems: "center",
-              zIndex: 1300,
-            }}
-          >
-            <div
-              style={{
-                background: "#fff",
-                padding: "24px",
-                width: "500px",
-                borderRadius: "8px",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-              }}
-            >
+          <div className="assessment-modal-overlay">
+            <div className="assessment-modal-panel section-editor-modal">
               <h3 style={{ marginBottom: "16px" }}>
                 {editingSectionId
                   ? `Edit Section (Section ID: ${editingSectionId})`
                   : "Create New Section"}
               </h3>
 
-              <div style={{ marginBottom: "12px" }}>
+              <div className="section-editor-modal__field">
                 <label>Title</label>
                 <input
                   type="text"
@@ -5604,11 +5617,10 @@ const compareQuestionOrder = (left, right) => {
                   onChange={(e) =>
                     setNewSectionData({ ...newSectionData, title: e.target.value })
                   }
-                  style={{ width: "100%", padding: "8px" }}
                 />
               </div>
 
-              <div style={{ marginBottom: "12px" }}>
+              <div className="section-editor-modal__field">
                 <label>Description</label>
                 <textarea
                   rows={2}
@@ -5616,11 +5628,10 @@ const compareQuestionOrder = (left, right) => {
                   onChange={(e) =>
                     setNewSectionData({ ...newSectionData, description: e.target.value })
                   }
-                  style={{ width: "100%", padding: "8px" }}
                 />
               </div>
 
-              <div style={{ marginBottom: "16px" }}>
+              <div className="section-editor-modal__field">
                 <label>Instructions</label>
                 <textarea
                   rows={2}
@@ -5628,12 +5639,11 @@ const compareQuestionOrder = (left, right) => {
                   onChange={(e) =>
                     setNewSectionData({ ...newSectionData, instructions: e.target.value })
                   }
-                  style={{ width: "100%", padding: "8px" }}
                 />
               </div>
 
-              <div style={{ marginBottom: "16px" }}>
-                <label style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+              <div className="section-editor-modal__field">
+                <label className="section-editor-modal__checkbox">
                   <input
                     type="checkbox"
                     checked={Boolean(newSectionData.is_conditional)}
@@ -5648,7 +5658,7 @@ const compareQuestionOrder = (left, right) => {
                 </label>
               </div>
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <div className="section-editor-modal__actions">
                 <button
                   onClick={() => {
                     setIsNewSectionOpen(false);
@@ -6088,26 +6098,42 @@ const compareQuestionOrder = (left, right) => {
           </div>
         )}
 
-        <RunAssessment
-          isOpen={isRunAssessmentOpen}
-          onClose={handleCloseRunAssessment}
-          assessmentName={assessmentDetails?.name}
-          assessmentId={Number(assessmentDetails?.assessment_id ?? id ?? 0) || null}
-          shouldPersistAssessmentResponses={false}
-          signatureAgreementEmailRecipient="mike@valhallahealth.org"
-          patientId={Number.isFinite(runPatientId) && runPatientId > 0 ? runPatientId : null}
-          patientEventId={
-            Number.isFinite(runPatientEventId) && runPatientEventId > 0
-              ? runPatientEventId
-              : null
-          }
-          sections={runSectionsOverride || groupedSections}
-          startQuestionSectionId={runStartQuestionSectionId}
-          startQuestionId={runStartQuestionId}
-          forceConditionalSourceQuestionId={runForceConditionalSourceQuestionId}
-          forceConditionalTargetSectionId={runForceConditionalTargetSectionId}
-          requestFn={runRequestFnOverride || apiRequest}
-        />
+        {isQuestionResponsivePreviewOpen && isRunAssessmentOpen ? (
+          <div
+            className="assessment-question-preview-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Question responsive preview"
+          >
+            <div className="assessment-question-preview-header">
+              <h2>Question Preview</h2>
+              <button
+                type="button"
+                className="assessment-question-preview-close"
+                onClick={handleCloseRunAssessment}
+                aria-label="Close question preview"
+              >
+                ×
+              </button>
+            </div>
+            <div className="assessment-question-preview-layout">
+              <section className="assessment-question-preview-panel assessment-question-preview-panel-desktop">
+                <h3>Web view</h3>
+                <div className="assessment-question-preview-surface">
+                  <RunAssessment {...runAssessmentProps} previewViewport="desktop" />
+                </div>
+              </section>
+              <section className="assessment-question-preview-panel assessment-question-preview-panel-mobile">
+                <h3>Mobile device view</h3>
+                <div className="assessment-question-preview-device">
+                  <RunAssessment {...runAssessmentProps} previewViewport="mobile" />
+                </div>
+              </section>
+            </div>
+          </div>
+        ) : (
+          <RunAssessment {...runAssessmentProps} />
+        )}
 
         {isTranslationsOpen && (
           <div
