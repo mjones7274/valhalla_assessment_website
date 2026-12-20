@@ -2249,6 +2249,7 @@ export default function RunAssessment({
   showMetadataToggle = true,
   signatureAgreementEmailRecipient = null,
   requestFn = apiRequest,
+  previewViewport = null,
 }) {
   const normalizedPreferredLanguageCode = String(preferredLanguageCode || "en")
     .trim()
@@ -4501,11 +4502,18 @@ export default function RunAssessment({
     youtubeEmbedFallbackByQuestionId,
   ]);
 
+  const overlayClassName = [
+    "run-assessment-overlay",
+    previewViewport ? `run-assessment-preview run-assessment-preview-${previewViewport}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   if (!isOpen) return null;
 
   if (!currentItem) {
     return (
-      <div className="run-assessment-overlay">
+      <div className={overlayClassName}>
         <div className="run-assessment-brand-badge" aria-label="company-brand">
           <div className="run-assessment-brand-logo-wrap">
             {companyLogoUrl ? (
@@ -4835,7 +4843,7 @@ export default function RunAssessment({
 
   if (!isAttemptReady || isResolvingRequestedStart || isAutoAdvancingHiddenQuestion) {
     return (
-      <div className="run-assessment-overlay">
+      <div className={overlayClassName}>
         <div className="run-assessment-modal">
           <div className="run-assessment-frame">
             <div className="run-assessment-persistent-header">
@@ -5340,7 +5348,7 @@ export default function RunAssessment({
   };
 
   return (
-    <div className="run-assessment-overlay">
+    <div className={overlayClassName}>
       <div className="run-assessment-brand-badge" aria-label="company-brand">
         <div className="run-assessment-brand-logo-wrap">
           {companyLogoUrl ? (

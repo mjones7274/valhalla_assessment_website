@@ -206,6 +206,7 @@ function AssessmentDetails() {
   const [expandedSections, setExpandedSections] = useState(() => new Set());
   const [isEditAssessmentOpen, setIsEditAssessmentOpen] = useState(false);
   const [isRunAssessmentOpen, setIsRunAssessmentOpen] = useState(false);
+  const [isQuestionResponsivePreviewOpen, setIsQuestionResponsivePreviewOpen] = useState(false);
   const [isExampleReportOpen, setIsExampleReportOpen] = useState(false);
   const [isTranslationsOpen, setIsTranslationsOpen] = useState(false);
   const [isSectionTranslationsOpen, setIsSectionTranslationsOpen] = useState(false);
@@ -718,6 +719,7 @@ function AssessmentDetails() {
 
     setQuestionTranslationError("");
     setQuestionTranslationSuccessMessage("");
+    setIsQuestionResponsivePreviewOpen(false);
     setRunSectionsOverride(previewSections);
     setRunRequestFnOverride(() => previewRequestFn);
     setRunStartQuestionSectionId(activeQuestionTranslationTarget.question_section_id ?? null);
@@ -2554,6 +2556,7 @@ const compareQuestionOrder = (left, right) => {
 
   const handleCloseRunAssessment = () => {
     setIsRunAssessmentOpen(false);
+    setIsQuestionResponsivePreviewOpen(false);
     clearRunAssessmentPreviewOverrides();
   };
 
@@ -2939,6 +2942,26 @@ const compareQuestionOrder = (left, right) => {
   //   color: "#555",
   // };
 
+  const runAssessmentProps = {
+    isOpen: isRunAssessmentOpen,
+    onClose: handleCloseRunAssessment,
+    assessmentName: assessmentDetails?.name,
+    assessmentId: Number(assessmentDetails?.assessment_id ?? id ?? 0) || null,
+    shouldPersistAssessmentResponses: false,
+    signatureAgreementEmailRecipient: "mike@valhallahealth.org",
+    patientId: Number.isFinite(runPatientId) && runPatientId > 0 ? runPatientId : null,
+    patientEventId:
+      Number.isFinite(runPatientEventId) && runPatientEventId > 0
+        ? runPatientEventId
+        : null,
+    sections: runSectionsOverride || groupedSections,
+    startQuestionSectionId: runStartQuestionSectionId,
+    startQuestionId: runStartQuestionId,
+    forceConditionalSourceQuestionId: runForceConditionalSourceQuestionId,
+    forceConditionalTargetSectionId: runForceConditionalTargetSectionId,
+    requestFn: runRequestFnOverride || apiRequest,
+  };
+
   return (
     <div
       style={{
@@ -2988,6 +3011,7 @@ const compareQuestionOrder = (left, right) => {
           <button
             onClick={() => {
               clearRunAssessmentPreviewOverrides();
+              setIsQuestionResponsivePreviewOpen(false);
               setRunStartQuestionSectionId(null);
               setRunStartQuestionId(null);
               setRunForceConditionalSourceQuestionId(null);
@@ -3501,6 +3525,7 @@ const compareQuestionOrder = (left, right) => {
                             style={viewIconStyle}
                             onClick={() => {
                               clearRunAssessmentPreviewOverrides();
+                              setIsQuestionResponsivePreviewOpen(true);
                               setRunStartQuestionSectionId(qs.question_section_id);
                               setRunStartQuestionId(qs.question.question_id);
                               setRunForceConditionalSourceQuestionId(null);
@@ -3760,6 +3785,7 @@ const compareQuestionOrder = (left, right) => {
                                   style={viewIconStyle}
                                   onClick={() => {
                                     clearRunAssessmentPreviewOverrides();
+                                    setIsQuestionResponsivePreviewOpen(true);
                                     const flowQuestionSectionId = Number(
                                       flowQuestionForRow?.question_section_id ??
                                         flowQuestionForRow?.question_section?.question_section_id ??
@@ -4186,6 +4212,7 @@ const compareQuestionOrder = (left, right) => {
                                 style={viewIconStyle}
                                 onClick={() => {
                                   clearRunAssessmentPreviewOverrides();
+                                  setIsQuestionResponsivePreviewOpen(true);
                                   const flowQuestionSectionId = Number(
                                     flowQ?.question_section_id ??
                                       flowQ?.question_section?.question_section_id ??
@@ -6071,26 +6098,42 @@ const compareQuestionOrder = (left, right) => {
           </div>
         )}
 
-        <RunAssessment
-          isOpen={isRunAssessmentOpen}
-          onClose={handleCloseRunAssessment}
-          assessmentName={assessmentDetails?.name}
-          assessmentId={Number(assessmentDetails?.assessment_id ?? id ?? 0) || null}
-          shouldPersistAssessmentResponses={false}
-          signatureAgreementEmailRecipient="mike@valhallahealth.org"
-          patientId={Number.isFinite(runPatientId) && runPatientId > 0 ? runPatientId : null}
-          patientEventId={
-            Number.isFinite(runPatientEventId) && runPatientEventId > 0
-              ? runPatientEventId
-              : null
-          }
-          sections={runSectionsOverride || groupedSections}
-          startQuestionSectionId={runStartQuestionSectionId}
-          startQuestionId={runStartQuestionId}
-          forceConditionalSourceQuestionId={runForceConditionalSourceQuestionId}
-          forceConditionalTargetSectionId={runForceConditionalTargetSectionId}
-          requestFn={runRequestFnOverride || apiRequest}
-        />
+        {isQuestionResponsivePreviewOpen && isRunAssessmentOpen ? (
+          <div
+            className="assessment-question-preview-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Question responsive preview"
+          >
+            <div className="assessment-question-preview-header">
+              <h2>Question Preview</h2>
+              <button
+                type="button"
+                className="assessment-question-preview-close"
+                onClick={handleCloseRunAssessment}
+                aria-label="Close question preview"
+              >
+                ×
+              </button>
+            </div>
+            <div className="assessment-question-preview-layout">
+              <section className="assessment-question-preview-panel assessment-question-preview-panel-desktop">
+                <h3>Web view</h3>
+                <div className="assessment-question-preview-surface">
+                  <RunAssessment {...runAssessmentProps} previewViewport="desktop" />
+                </div>
+              </section>
+              <section className="assessment-question-preview-panel assessment-question-preview-panel-mobile">
+                <h3>Mobile device view</h3>
+                <div className="assessment-question-preview-device">
+                  <RunAssessment {...runAssessmentProps} previewViewport="mobile" />
+                </div>
+              </section>
+            </div>
+          </div>
+        ) : (
+          <RunAssessment {...runAssessmentProps} />
+        )}
 
         {isTranslationsOpen && (
           <div
