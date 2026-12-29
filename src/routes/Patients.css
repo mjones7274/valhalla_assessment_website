@@ -3105,8 +3105,95 @@
   outline-offset: 2px;
 }
 
+.patient-contact-modal-overlay {
+  background: rgba(3, 7, 18, 0.82);
+  backdrop-filter: blur(3px);
+}
+
+.patient-modal .patient-contact-modal-overlay .patient-contact-modal {
+  width: min(560px, calc(100vw - 36px));
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  border: 1px solid #334766;
+  border-radius: 12px;
+  background: #17233a;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  color: #f8fbff;
+}
+
+.patient-modal .patient-contact-modal .modal-header h3 {
+  color: #f8fbff;
+}
+
+.patient-modal .patient-contact-modal .icon-close {
+  color: #cbd5e1;
+}
+
+.patient-modal .patient-contact-modal .detail-label {
+  color: #7dd3fc;
+  font-weight: 700;
+}
+
+.patient-modal .patient-contact-modal .detail-value {
+  color: #f8fbff;
+}
+
+.patient-modal .patient-contact-modal .detail-value input,
+.patient-modal .patient-contact-modal .detail-value select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid #334766;
+  border-radius: 8px;
+  background: #0f1a2d;
+  color: #f8fbff;
+  color-scheme: dark;
+}
+
+.patient-modal .patient-contact-modal .detail-value input:focus,
+.patient-modal .patient-contact-modal .detail-value select:focus {
+  border-color: #38bdf8;
+  outline: 2px solid rgba(56, 189, 248, 0.2);
+  outline-offset: 1px;
+}
+
+.patient-modal .patient-contact-modal .modal-actions button:not(.primary) {
+  border: 1px solid #475569;
+  border-radius: 8px;
+  background: #0f1a2d;
+  color: #e2e8f0;
+}
+
+.patient-modal .patient-contact-modal .modal-actions button:not(.primary):hover {
+  background: #24334d;
+}
+
+.patient-modal .patient-contact-modal .modal-actions .primary {
+  border: 1px solid #3b82f6;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.patient-modal .patient-contact-modal .modal-actions button:focus-visible,
+.patient-modal .patient-contact-modal .icon-close:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.patient-modal .patient-contact-modal .patient-contact-modal-error {
+  margin-right: auto;
+  color: #fca5a5;
+}
+
 @media (max-width: 900px) {
   .patient-profile-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .patient-modal .patient-contact-modal .details-grid {
     grid-template-columns: 1fr;
   }
 }
