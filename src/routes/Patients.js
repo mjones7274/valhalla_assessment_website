@@ -5148,8 +5148,8 @@ const AddPatientModal = ({
         )}
 
         {showPhoneModal && (
-          <div className="modal-overlay" style={{ zIndex: 1300 }}>
-            <div className="modal modern" style={{ width: "520px" }}>
+          <div className="modal-overlay patient-contact-modal-overlay" style={{ zIndex: 1300 }}>
+            <div className="modal modern patient-contact-modal">
               <div className="modal-header">
                 <h3>{editingPhoneKey !== null ? "Edit Phone" : "Add Phone"}</h3>
                 <button className="icon-close" onClick={() => setShowPhoneModal(false)}>✕</button>
@@ -5186,7 +5186,7 @@ const AddPatientModal = ({
               </div>
 
               <div className="modal-actions">
-                {phoneError && <p style={{ color: "#dc2626", marginRight: "auto" }}>{phoneError}</p>}
+                {phoneError && <p className="patient-contact-modal-error">{phoneError}</p>}
                 <button onClick={() => setShowPhoneModal(false)}>Cancel</button>
                 <button className="primary" onClick={handleSavePhoneFromModal}>
                   {editingPhoneKey !== null ? "Save Phone" : "Add Phone"}
@@ -5234,8 +5234,8 @@ const AddPatientModal = ({
         )}
 
         {showAddressModal && (
-          <div className="modal-overlay" style={{ zIndex: 1300 }}>
-            <div className="modal modern" style={{ width: "560px" }}>
+          <div className="modal-overlay patient-contact-modal-overlay" style={{ zIndex: 1300 }}>
+            <div className="modal modern patient-contact-modal">
               <div className="modal-header">
                 <h3>{editingAddressKey !== null ? "Edit Address" : "Add Address"}</h3>
                 <button className="icon-close" onClick={() => setShowAddressModal(false)}>✕</button>
@@ -5307,7 +5307,7 @@ const AddPatientModal = ({
               </div>
 
               <div className="modal-actions">
-                {addressError && <p style={{ color: "#dc2626", marginRight: "auto" }}>{addressError}</p>}
+                {addressError && <p className="patient-contact-modal-error">{addressError}</p>}
                 <button onClick={() => setShowAddressModal(false)}>Cancel</button>
                 <button className="primary" onClick={handleSaveAddressFromModal}>
                   {editingAddressKey !== null ? "Save Address" : "Add Address"}
